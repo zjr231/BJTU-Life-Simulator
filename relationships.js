@@ -13,6 +13,7 @@
   };
   const MEMORIES = {
     met: '在图书馆因同一门课的作业相识', discussed: '第一次见面就一起解开了一处难点',
+    metLibrarySeat: '第一次自习时问座位，和周宁交换了名字',
     studied: '第一次约好一起自习', notes: '周宁把整理好的笔记分享给你',
     explanation: '开始轮流讲题，检查彼此的理解',
     presentationLimited: '陪周宁完成第一次模拟讲解，发现了需要补足的地方',
