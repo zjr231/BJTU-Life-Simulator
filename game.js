@@ -579,20 +579,20 @@
   function executeAction(state, id, options = {}) {
     const command = commandCheck(state, options, 'action:' + id);
     if (!command.ok) return command;
-    const multi = options.npcCastVersion === 1;
-    if (options.npcCastVersion !== undefined && ![0,1].includes(options.npcCastVersion)) return { ok:false, reason:'人物调度版本无效', state };
+    const multi = [1, 2].includes(options.npcCastVersion);
+    if (options.npcCastVersion !== undefined && ![0,1,2].includes(options.npcCastVersion)) return { ok:false, reason:'人物调度版本无效', state };
     const characterVersion = options.characterVersion || 0;
     const supportVersion = options.npcSupportVersion ?? 0;
     if (![0, 1].includes(supportVersion)) return { ok: false, reason: '人物辅助规则版本无效', state };
     if (![0, 2].includes(characterVersion)) return { ok: false, reason: '人物同行规则版本无效', state };
-    const check = multi && options.companionId ? api.npcAvailability(state, options.companionId, id, options.investment) : options.companionId === 'zhouNing' && characterVersion === 2 ? companionAvailability(state, id, options.investment) : availability(state, id, options.investment, options.positionId);
+    const check = multi && options.companionId ? api.npcAvailability(state, options.companionId, id, options.investment, { place: options.invitePlace }) : options.companionId === 'zhouNing' && characterVersion === 2 ? companionAvailability(state, id, options.investment) : availability(state, id, options.investment, options.positionId);
     if (!check.ok) return { ...check, state };
     const relationshipVersion = options.relationshipVersion ?? (multi || options.companionId ? 1 : 0);
     if (![0, 1].includes(relationshipVersion)) return { ok: false, reason: '人物关系规则版本无效', state };
     const companion = options.companionId;
     if (companion !== undefined) {
       if (multi ? !npcCast.get(state, companion) || characterVersion !== 2 || supportVersion !== 1 : companion !== 'zhouNing' || relationshipVersion !== 1 || (characterVersion !== 2 && id !== 'selfStudy')) return { ok: false, reason: '这个同行安排不可用', state };
-      const together = multi ? api.npcAvailability(state, companion, id, options.investment) : characterVersion === 2 ? companionAvailability(state, id, options.investment) : zhouNingAvailability(state, 'study', options.investment);
+      const together = multi ? api.npcAvailability(state, companion, id, options.investment, { place: options.invitePlace }) : characterVersion === 2 ? companionAvailability(state, id, options.investment) : zhouNingAvailability(state, 'study', options.investment);
       if (!together.ok) return { ...together, state };
     }
     if (getAction(state, id).minigame) return { ok: false, reason: '这项行动需要先完成小游戏', state };
@@ -670,15 +670,15 @@
         : { ...state.chains, [action.chain]: { ...previous, progress: previous.progress + 1 } };
     }
     if (action.kind === 'apply' && id === 'applyInternship') next.chains = { ...next.chains, internship: { ...next.chains.internship, positionId: options.positionId } };
-    next = attachEvents(next, id, relationshipVersion === 1);
+    next = attachEvents(next, id, relationshipVersion === 1 && options.npcCastVersion !== 2);
     const cardDebtPaid = Math.min(state.cardDebt || 0, action.income || 0);
-    return commit(state, next, { operation: 'executeAction', id, ...(multi ? { npcCastVersion: 1 } : {}), ...(supportVersion ? { npcSupportVersion: supportVersion } : {}), ...(relationshipVersion ? { relationshipVersion } : {}), ...(companion ? { companionId: companion, ...(characterVersion ? { characterVersion } : {}) } : {}), ...(investment ? { investment: investment.amount } : {}), ...(extra ? { extra: extra.id } : {}), ...(id === 'applyInternship' && options.positionId ? { positionId: options.positionId } : {}) }, { action: id, title: multi && companion ? '与' + npcCast.profile(companion).name + action.title : companion ? characterVersion === 2 ? '与周宁' + action.title : '与周宁共同自习' : action.title, changes, ...(relationship ? { relationship } : {}), ...(support ? { support } : {}), ...(Object.values(growthBonuses).some(value => value > 0) ? { growthBonuses } : {}), ...(extraRecord ? { extra: extraRecord } : {}), ...(cardDebtPaid ? { cardDebtPaid } : {}), fitnessCost: action.fitnessCost || 0, ...(investment ? { investment } : {}), ...(id === 'applyInternship' && options.positionId ? { position: { id: options.positionId, title: POSITIONS[options.positionId].title } } : {}) }, command.commandId);
+    return commit(state, next, { operation: 'executeAction', id, ...(multi ? { npcCastVersion: options.npcCastVersion } : {}), ...(supportVersion ? { npcSupportVersion: supportVersion } : {}), ...(relationshipVersion ? { relationshipVersion } : {}), ...(companion ? { companionId: companion, ...(characterVersion ? { characterVersion } : {}) } : {}), ...(investment ? { investment: investment.amount } : {}), ...(extra ? { extra: extra.id } : {}), ...(id === 'applyInternship' && options.positionId ? { positionId: options.positionId } : {}) }, { action: id, title: multi && companion ? '与' + npcCast.profile(companion).name + action.title : companion ? characterVersion === 2 ? '与周宁' + action.title : '与周宁共同自习' : action.title, changes, ...(relationship ? { relationship } : {}), ...(support ? { support } : {}), ...(Object.values(growthBonuses).some(value => value > 0) ? { growthBonuses } : {}), ...(extraRecord ? { extra: extraRecord } : {}), ...(cardDebtPaid ? { cardDebtPaid } : {}), fitnessCost: action.fitnessCost || 0, ...(investment ? { investment } : {}), ...(id === 'applyInternship' && options.positionId ? { position: { id: options.positionId, title: POSITIONS[options.positionId].title } } : {}) }, command.commandId);
   }
   function completeBasketball(state, hits, options = {}) {
     const command = commandCheck(state, options, 'basketball');
     if (!command.ok) return command;
-    const multi = options.npcCastVersion === 1;
-    if(options.npcCastVersion!==undefined && ![0,1].includes(options.npcCastVersion))return {ok:false,reason:'人物调度版本无效',state};
+    const multi = [1, 2].includes(options.npcCastVersion);
+    if(options.npcCastVersion!==undefined && ![0,1,2].includes(options.npcCastVersion))return {ok:false,reason:'人物调度版本无效',state};
     const supportVersion = options.npcSupportVersion ?? 0;
     if (![0, 1].includes(supportVersion)) return { ok: false, reason: '人物辅助规则版本无效', state };
     if (!Number.isSafeInteger(hits) || hits < 0 || hits > BASKETBALL.maxHits) return { ok: false, reason: '投篮结果无效', state };
@@ -708,7 +708,7 @@
       if (supportVersion) next = withAbilities(next);
     }
     next = attachEvents(next, 'basketball');
-    return commit(state, next, { operation: 'completeBasketball', hits, ...(multi ? { npcCastVersion: 1 } : {}), ...(supportVersion ? { npcSupportVersion: supportVersion } : {}), ...(companion ? { companionId: multi ? companion : 'zhouNing', characterVersion: 2 } : {}), ...(options.agentProposalRevision !== undefined ? { agentProposalRevision: options.agentProposalRevision } : {}) }, { action: 'basketball', title: companion ? '与' + (multi ? npcCast.profile(companion).name : '周宁') + '一起打篮球' : base.title, hits, score: reward.score, tier: reward.id, tierLabel: reward.label, changes, fitnessCost: base.fitnessCost || 0, ...(relationship ? { relationship } : {}), ...(support ? { support } : {}) }, command.commandId);
+    return commit(state, next, { operation: 'completeBasketball', hits, ...(multi ? { npcCastVersion: options.npcCastVersion } : {}), ...(supportVersion ? { npcSupportVersion: supportVersion } : {}), ...(companion ? { companionId: multi ? companion : 'zhouNing', characterVersion: 2 } : {}), ...(options.agentProposalRevision !== undefined ? { agentProposalRevision: options.agentProposalRevision } : {}) }, { action: 'basketball', title: companion ? '与' + (multi ? npcCast.profile(companion).name : '周宁') + '一起打篮球' : base.title, hits, score: reward.score, tier: reward.id, tierLabel: reward.label, changes, fitnessCost: base.fitnessCost || 0, ...(relationship ? { relationship } : {}), ...(support ? { support } : {}) }, command.commandId);
   }
   function getEventInvestment(state, choiceId) {
     if (!state.pendingEvent) return null;
@@ -789,7 +789,7 @@
   function submitEventChoice(state, choiceId, options = {}) {
     const command = commandCheck(state, options, 'event:' + choiceId);
     if (!command.ok) return command;
-    const multi = options.npcCastVersion === 1;
+    const multi = [1, 2].includes(options.npcCastVersion);
     const supportVersion = options.npcSupportVersion ?? 0;
     if (![0, 1].includes(supportVersion)) return { ok: false, reason: '人物辅助规则版本无效', state };
     const check = eventAvailability(state, choiceId, options.eventInstanceId, options.investment);
@@ -801,7 +801,7 @@
       let next = { ...applyChanges(state, changes), pendingEvent: null, phase: 'playing', eventFlags: { ...state.eventFlags, [pending.instanceId]: true }, eventHistory: [...state.eventHistory, entry] };
       if (multi) next = api.finishNpcEvent(state, next, entry, null, SICK_LEAVE_ID);
       next = attachEvents(next, 'eventChoice');
-      return commit(state, next, { operation: 'submitEventChoice', id: SICK_LEAVE_ID, eventInstanceId: pending.instanceId, ...(multi ? {npcCastVersion:1} : {}) }, entry, command.commandId);
+      return commit(state, next, { operation: 'submitEventChoice', id: SICK_LEAVE_ID, eventInstanceId: pending.instanceId, ...(multi ? {npcCastVersion:options.npcCastVersion} : {}) }, entry, command.commandId);
     }
     const event = EVENTS[pending.id];
     const choice = event.choices.find((item) => item.id === choiceId);
@@ -923,10 +923,10 @@
     }
     if (effect.ending) {
       const terminal = finishTerminal(next, effect.ending, effect.reason || choice.title);
-      return commit(state, terminal, {operation:'submitEventChoice',id:choiceId,eventInstanceId:pending.instanceId,...(multi?{npcCastVersion:1}:{}),...(eventNpc?{companionId:eventNpc}:{}),...(supportVersion?{npcSupportVersion:supportVersion}:{})},entry,command.commandId);
+      return commit(state, terminal, {operation:'submitEventChoice',id:choiceId,eventInstanceId:pending.instanceId,...(multi?{npcCastVersion:options.npcCastVersion}:{}),...(eventNpc?{companionId:eventNpc}:{}),...(supportVersion?{npcSupportVersion:supportVersion}:{})},entry,command.commandId);
     }
     next = attachEvents(next, 'eventChoice');
-    return commit(state, next, { operation: 'submitEventChoice', id: choiceId, eventInstanceId: pending.instanceId, ...(multi ? { npcCastVersion: 1 } : {}), ...(eventNpc ? { companionId: eventNpc } : {}), ...(investment ? { investment: investment.amount } : {}), ...(cameo ? { zhouCameo: true } : {}), ...(supportVersion ? { npcSupportVersion: supportVersion } : {}) }, entry, command.commandId);
+    return commit(state, next, { operation: 'submitEventChoice', id: choiceId, eventInstanceId: pending.instanceId, ...(multi ? { npcCastVersion: options.npcCastVersion } : {}), ...(eventNpc ? { companionId: eventNpc } : {}), ...(investment ? { investment: investment.amount } : {}), ...(cameo ? { zhouCameo: true } : {}), ...(supportVersion ? { npcSupportVersion: supportVersion } : {}) }, entry, command.commandId);
   }
   function eventChoiceEffect(state, choiceId) {
     const pending = state.pendingEvent;
@@ -1631,11 +1631,14 @@
     let state = createGame({ nickname, seed, legacyEconomy: legacyEconomy || economyStartTerm > 1 });
     if (relationshipsInitialized) state.relationships = relationships.create();
     for (const [index, command] of commands.entries()) {
-      const args = { commandId: command.commandId || 'replay:' + index, expectedRevision: state.revision, eventInstanceId: command.eventInstanceId, investment: command.investment, extra: command.extra, positionId: command.positionId, economyStartTerm, relationshipVersion: command.relationshipVersion || 0, companionId: command.companionId, characterVersion: command.characterVersion || 0, proposalRevision: command.proposalRevision, agentProposalRevision: command.agentProposalRevision, zhouCameo: command.zhouCameo, npcCastVersion: command.npcCastVersion || 0, npcId: command.npcId, npcSupportVersion: command.npcSupportVersion || 0 };
+      const args = { commandId: command.commandId || 'replay:' + index, expectedRevision: state.revision, eventInstanceId: command.eventInstanceId, investment: command.investment, extra: command.extra, positionId: command.positionId, economyStartTerm, relationshipVersion: command.relationshipVersion || 0, companionId: command.companionId, characterVersion: command.characterVersion || 0, proposalRevision: command.proposalRevision, agentProposalRevision: command.agentProposalRevision, zhouCameo: command.zhouCameo, npcCastVersion: command.npcCastVersion || 0, npcId: command.npcId, npcSupportVersion: command.npcSupportVersion || 0, npcEmotionVersion: command.npcEmotionVersion || 0 };
       const handlers = { executeAction: () => executeAction(state, command.id, args), purchaseGrowth: () => purchaseGrowth(state, command.id, args), completeBasketball: () => completeBasketball(state, command.hits, args), submitEventChoice: () => submitEventChoice(state, command.id, args), selectCourses: () => selectCourses(state, command.id, args), chooseBudget: () => chooseBudget(state, command.id, args), beginExam: () => beginExam(state, args), updateExamAnswers: () => updateExamAnswers(state, command.id, args), submitExam: () => submitExam(state, command.id, args), cheatExam: () => cheatExam(state, args), endTerm: () => endTerm(state, args), continueGame: () => continueGame(state, args), chooseEnding: () => chooseEnding(state, command.id, args), chatWithNpc: () => chatWithNpc(state, { identityId: command.identityId, quality: command.quality }, args), setTargetPosition: () => setTargetPosition(state, command.id, args), settleInternship: () => settleInternship(state, args) };
-      handlers.recordNpcDialogue = () => api.recordNpcDialogue(state, command.data, args);
-      handlers.resolveNpcProposal = () => api.resolveNpcProposal(state, command.data, args);
-      handlers.runNpcStory = () => api.runNpcStory(state, command.data, args);
+      handlers.beginNpcConversation = () => api.beginNpcConversation(state, command.data, args);
+      handlers.endNpcConversation = () => api.endNpcConversation(state, command.data, args);
+      handlers.recordNpcDialogue = () => api.recordNpcDialogue(state, command.data, { ...args, replayHistoricalCandidates: true });
+      const storyOptions = { ...args, replayLegacyStory: command.data?.storyVersion === undefined };
+      handlers.resolveNpcProposal = () => api.resolveNpcProposal(state, command.data, storyOptions);
+      handlers.runNpcStory = () => api.runNpcStory(state, command.data, storyOptions);
       handlers.attachNpcToEvent = () => api.attachNpcToEvent(state, command.npcId, args);
       handlers.interactWithAnimal = () => interactWithAnimal(state, command.data, args);
       handlers.interactWithZhouNing = () => interactWithZhouNing(state, command.id, args);

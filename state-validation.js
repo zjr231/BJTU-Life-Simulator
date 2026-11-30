@@ -107,6 +107,8 @@
         if (!backgroundReplay.ok || !object(visits) || Object.keys(visits).length !== 2 || !replayed
           || visits.cat !== replayed.cat || visits.goose !== replayed.goose) return fail('动物互动次数与历史不一致');
       }
+      if ((state.npcConversation !== undefined || backgroundReplay.state?.npcConversation !== undefined)
+        && (!backgroundReplay.ok || !same(state.npcConversation, backgroundReplay.state.npcConversation))) return fail('对话轮次与历史不一致');
       if (backgroundReplay.ok && !same(state.growth ?? null, backgroundReplay.state.growth ?? null)) return fail('校园养成购买记录');
       if (usesSupport && (!backgroundReplay.ok || !['time', 'energy', 'money', 'social', 'fitness', 'mood', 'preparation', 'furtherStudy', 'jobPreparation', 'rng'].every(key => same(state[key], backgroundReplay.state[key])))) return fail('玩家收获与辅助结算历史不一致');
       const transferred = state.eventHistory.some((entry) => entry.event === 'transferResult' && entry.choice === 'check') && state.experiences.some((item) => item.type === 'transfer');
@@ -162,7 +164,7 @@
       for (const [index, entry] of state.history.entries()) {
         if (!object(entry) || entry.revision !== index + 1 || typeof entry.commandId !== 'string' || !entry.commandId.length || entry.commandId.length > 128 || entry.commandId !== state.processedCommands[index] || !integer(entry.term, 1, state.term) || !object(entry.command)) return fail('操作历史');
         const command = entry.command;
-        if (!['executeAction', 'purchaseGrowth', 'chooseBudget', 'setTargetPosition', 'settleInternship', 'completeBasketball', 'submitEventChoice', 'selectCourses', 'beginExam', 'updateExamAnswers', 'submitExam', 'cheatExam', 'endTerm', 'continueGame', 'chooseEnding', 'chatWithNpc', 'interactWithAnimal', 'interactWithZhouNing', 'recordZhouNingDialogue', 'resolveZhouNingProposal', 'recordNpcDialogue', 'resolveNpcProposal', 'runNpcStory', 'attachNpcToEvent'].includes(command.operation)) return fail('历史操作类型');
+        if (!['executeAction', 'purchaseGrowth', 'chooseBudget', 'setTargetPosition', 'settleInternship', 'completeBasketball', 'submitEventChoice', 'selectCourses', 'beginExam', 'updateExamAnswers', 'submitExam', 'cheatExam', 'endTerm', 'continueGame', 'chooseEnding', 'chatWithNpc', 'interactWithAnimal', 'interactWithZhouNing', 'recordZhouNingDialogue', 'resolveZhouNingProposal', 'beginNpcConversation', 'endNpcConversation', 'recordNpcDialogue', 'resolveNpcProposal', 'runNpcStory', 'attachNpcToEvent'].includes(command.operation)) return fail('历史操作类型');
         if (command.operation === 'interactWithAnimal'
           && (!backgroundReplay.ok || !same(entry, { ...backgroundReplay.state.history[index], commandId: entry.commandId }))) return fail('动物互动结果与历史不一致');
         if (command.operation === 'purchaseGrowth') {
@@ -234,8 +236,9 @@
             if (extraCounts.get(key) > extra.limit) return fail('可选消费次数');
           }
         }
-        if (command.npcCastVersion !== undefined && (command.npcCastVersion !== 1 || !['executeAction','completeBasketball','submitEventChoice','recordNpcDialogue','resolveNpcProposal','runNpcStory','attachNpcToEvent'].includes(command.operation))) return fail('多人物命令版本');
-        if (['recordNpcDialogue','resolveNpcProposal','runNpcStory','attachNpcToEvent'].includes(command.operation) && (!backgroundReplay.ok || !same(entry, {...backgroundReplay.state.history[index], commandId: entry.commandId}))) return fail('人物会话与历史不一致');
+        if (command.npcCastVersion !== undefined && (![1, 2].includes(command.npcCastVersion) || !['executeAction','completeBasketball','submitEventChoice','recordNpcDialogue','resolveNpcProposal','runNpcStory','attachNpcToEvent'].includes(command.operation))) return fail('多人物命令版本');
+        if (command.npcEmotionVersion !== undefined && (command.npcEmotionVersion !== 1 || command.operation !== 'recordNpcDialogue' || command.npcCastVersion !== 2)) return fail('人物情绪结算版本');
+        if (['beginNpcConversation','endNpcConversation','recordNpcDialogue','resolveNpcProposal','runNpcStory','attachNpcToEvent'].includes(command.operation) && (!backgroundReplay.ok || !same(entry, {...backgroundReplay.state.history[index], commandId: entry.commandId}))) return fail('人物会话与历史不一致');
         if (command.npcSupportVersion !== undefined && (command.npcSupportVersion !== 1 || !['executeAction', 'completeBasketball', 'submitEventChoice', 'resolveZhouNingProposal', 'runNpcStory', 'resolveNpcProposal'].includes(command.operation))) return fail('人物辅助规则版本');
         const replaySupport = backgroundReplay.ok ? backgroundReplay.state.history[index]?.support : undefined;
         if ((entry.support !== undefined || replaySupport !== undefined) && (!backgroundReplay.ok || !same(entry.support, replaySupport) || !same(entry.changes, backgroundReplay.state.history[index].changes))) return fail('人物辅助收益与历史不一致');
@@ -245,7 +248,7 @@
         if (command.zhouCameo !== undefined && (command.operation !== 'submitEventChoice' || command.zhouCameo !== true || !own(game.characterAgent.CAMEOS, entry.event))) return fail('偶遇事件记录');
         if (command.relationshipVersion !== undefined && (command.operation !== 'executeAction' || command.relationshipVersion !== 1)) return fail('历史人物关系版本');
         if (command.characterVersion !== undefined && (command.characterVersion !== 2 || !['executeAction', 'completeBasketball', 'interactWithZhouNing'].includes(command.operation))) return fail('历史人物同行版本');
-        if (command.companionId !== undefined && (command.npcCastVersion === 1 ? !game.npcCast.profile(command.companionId) || !['executeAction', 'completeBasketball', 'submitEventChoice'].includes(command.operation) : command.companionId !== 'zhouNing' || !(command.operation === 'executeAction' && command.relationshipVersion === 1 && (command.id === 'selfStudy' || command.characterVersion === 2 && own(game.relationshipRules.ACTIVITIES, command.id)) || command.operation === 'completeBasketball' && command.characterVersion === 2))) return fail('历史同行人物');
+        if (command.companionId !== undefined && ([1, 2].includes(command.npcCastVersion) ? !game.npcCast.profile(command.companionId) || !['executeAction', 'completeBasketball', 'submitEventChoice'].includes(command.operation) : command.companionId !== 'zhouNing' || !(command.operation === 'executeAction' && command.relationshipVersion === 1 && (command.id === 'selfStudy' || command.characterVersion === 2 && own(game.relationshipRules.ACTIVITIES, command.id)) || command.operation === 'completeBasketball' && command.characterVersion === 2))) return fail('历史同行人物');
         if (command.operation === 'interactWithZhouNing' && !['talk', 'presentation'].includes(command.id)) return fail('历史人物互动');
         const replayRelation = backgroundReplay.ok ? backgroundReplay.state.history[index]?.relationship : undefined;
         if ((entry.relationship !== undefined || replayRelation !== undefined) && (!backgroundReplay.ok || !same(entry.relationship, replayRelation) || !same(entry.changes, backgroundReplay.state.history[index].changes))) return fail('人物互动结果与历史不一致');
@@ -269,6 +272,8 @@
         }
         for (const brief of [entry.before, entry.after]) if (!object(brief) || !integer(brief.term, 1, 8) || !['playing', 'eventPending', 'examPending', 'summary', 'endingChoice', 'finished', 'ended'].includes(brief.phase) || !integer(brief.time, 0, 12) || !integer(brief.energy, 0, 100) || !integer(brief.money, 0, 1000000) || !attribute(brief.preparation, 0, 100) || !integer(brief.rngCalls, 2, 2010)) return fail('历史状态摘要');
       }
+      if (!game.characterAgent.validRoundSummaries(state)) return fail('对话轮次摘要');
+      if (!game.characterAgent.validRoundFacts(state)) return fail('对话轮次事实');
       if (!game.characterAgent.validSummaries(state)) return fail('人物对话摘要');
       if (!game.characterAgent.validAgentMemory(state)) return fail('人物长期记忆');
       const relation = state.relationships;

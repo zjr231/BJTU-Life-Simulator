@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const { CATS, appearance, catArchive, catPosePreview } = require('../animals.js');
 const root = path.resolve(__dirname, '..');
 const scripts = ['config.js', 'courses.js', 'rng.js', 'relationships.js', 'npc-cast.js', 'npc-support.js', 'character-agent.js', 'npc-director.js', 'npc-game.js', 'character-scene.js', 'state-validation.js', 'game.js', 'save.js', 'audio.js', 'sms.js', 'animals.js', 'season.js', 'vendor/planck.min.js', 'basketball.js', 'developer-tools.js', 'developer-panel.js', 'app.js'];
-const files = new Set(['index.html', 'styles.css', '.nojekyll', 'vendor/planck.LICENSE.txt', 'assets/characters/zhou-ning-casual-v1.png', 'assets/characters/chen-teacher-casual-v1.png', 'assets/characters/lin-xia-sports-v1.png', 'assets/scenes/campus-afternoon-v1.png', ...scripts]);
+const files = new Set(['index.html', 'styles.css', '.nojekyll', 'vendor/planck.LICENSE.txt', 'assets/characters/zhou-ning-casual-v1.png', 'assets/characters/chen-teacher-casual-v1.png', 'assets/scenes/campus-afternoon-v1.png', ...scripts]);
 
 function localReference(reference, from) {
   if (!reference || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(reference)) return;
@@ -26,6 +26,22 @@ async function main() {
   for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) localReference(match[1], 'index.html');
   for (const match of css.matchAll(/url\(\s*["']?([^\s"')]+)["']?\s*\)/g)) localReference(match[1], 'styles.css');
   for (const { atlas } of [...Object.values(CATS), appearance('goose')]) localReference(atlas, 'index.html');
+  const campusPortraits = 'assets/characters/lin-xia-campus/';
+  files.add('assets/characters/lin-xia-black-sport-happy-2-v2.webp');
+  files.add(campusPortraits + 'neutral.webp');
+  for (const pose of ['happy', 'relieved', 'confused', 'worried', 'downcast', 'annoyed', 'shy']) {
+    files.add(campusPortraits + pose + '-mild.webp');
+    files.add(campusPortraits + pose + '.webp');
+    files.add(campusPortraits + pose + '-strong.webp');
+  }
+  for (const directory of ['assets/characters/lin-xia-black-sport/', 'assets/characters/lin-xia-denim/']) {
+    files.add(directory + 'neutral.webp');
+    for (const pose of ['happy', 'relieved', 'confused', 'worried', 'downcast', 'annoyed', 'shy']) {
+      files.add(directory + pose + '-mild.webp');
+      files.add(directory + pose + '.webp');
+      files.add(directory + pose + '-strong.webp');
+    }
+  }
   for (const catId of Object.keys(CATS)) {
     for (const photo of catArchive(catId).photos) localReference(photo, 'index.html');
     for (const pose of ['lying', 'standing', 'special']) {

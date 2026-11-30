@@ -20,6 +20,7 @@
     const scored = [];
     for (const [id, p] of Object.entries(cast.PROFILES)) {
       const person = cast.get(state, id), choices = candidatesByNpc[id] || [];
+      if (person && cast.introductionPending(state, id)) continue;
       let kind = person ? event ? 'cameo' : 'proactive' : 'meet';
       if (!person) {
         if (id === 'zhouNing' || saved.intros >= 2) continue;
