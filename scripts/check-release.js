@@ -10,6 +10,11 @@ const root = path.resolve(__dirname, '..');
 const scripts = ['config.js', 'courses.js', 'rng.js', 'relationships.js', 'npc-cast.js', 'npc-support.js', 'character-agent.js', 'npc-director.js', 'npc-game.js', 'character-scene.js', 'state-validation.js', 'game.js', 'save.js', 'audio.js', 'sms.js', 'animals.js', 'season.js', 'vendor/planck.min.js', 'basketball.js', 'developer-tools.js', 'developer-panel.js', 'npc-account.js', 'playthrough.js', 'app.js'];
 const files = new Set(['index.html', 'styles.css', '.nojekyll', 'vendor/planck.LICENSE.txt', 'assets/characters/zhou-ning-casual-v1.png', 'assets/characters/zhou-ning-casual-v1-20261125.webp', 'assets/characters/chen-teacher-casual-v1-20261125.webp', 'assets/characters/lin-xia-sports-v1-20261125.webp', 'assets/scenes/campus-afternoon-v1-20261125.webp', ...scripts]);
 
+// These place illustrations are selected from app.js at runtime, so static HTML and CSS scanning cannot find them.
+for (const place of ['activity', 'think', 'library', 'hospital', 'gate', 'track', 'auditorium', 'ginkgo', 'yifu', 'dorm', 'hotel']) {
+  files.add('assets/places/' + place + '.svg');
+}
+
 function localReference(reference, from) {
   if (!reference || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(reference)) return;
   if (reference.startsWith('/')) throw new Error('资源必须使用相对路径以支持 Pages 子目录：' + reference);
@@ -20,7 +25,9 @@ function localReference(reference, from) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.length && (args.length !== 2 || args[0] !== '--url')) throw new Error('用法：node scripts/check-release.js [--url https://站点/项目/]');
+  const listFiles = args.length === 1 && args[0] === '--files';
+  const checkOnline = args.length === 2 && args[0] === '--url';
+  if (args.length && !listFiles && !checkOnline) throw new Error('用法：node scripts/check-release.js [--files | --url https://站点/项目/]');
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
   for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) localReference(match[1], 'index.html');
@@ -54,8 +61,12 @@ async function main() {
     if (!fs.statSync(directory).isFile()) throw new Error('资源不是文件：' + file);
     if (file.endsWith('.js')) new vm.Script(fs.readFileSync(directory, 'utf8'), { filename: file });
   }
+  if (listFiles) {
+    console.log(JSON.stringify([...files].sort()));
+    return;
+  }
   console.log('本地发布检查通过：' + files.size + ' 个文件，资源路径、大小写和脚本语法/顺序正确。');
-  if (args.length) {
+  if (checkOnline) {
     const base = new URL(args[1]);
     if (!['https:', 'http:'].includes(base.protocol) || base.search || base.hash) throw new Error('请提供无查询参数的 HTTP/HTTPS 站点目录地址');
     if (!base.pathname.endsWith('/')) base.pathname += '/';

@@ -109,6 +109,7 @@ let animalReactionCallback = null;
 let animalPortrait = null;
 let animalPose = null;
 let animalPoseFrame = null;
+let animalPortraitLoadRevision = 0;
 let renderedMapNpcIds = '';
 let commandSequence = 0;
 let savedRevision = -1;
@@ -1855,6 +1856,12 @@ function applyAnimalArtwork(world) {
   const appearance = animals.appearance(species, catId);
   world.dataset.species = species;
   world.style.setProperty('--animal-atlas', 'url("' + appearance.atlas + '")');
+  if (species === 'cat') {
+    const marker = animals.mapMarker(species, catId);
+    world.style.setProperty('--animal-preview', 'url("' + marker.atlas + '")');
+    world.style.setProperty('--animal-preview-position', marker.position);
+    world.style.setProperty('--animal-preview-size', marker.size);
+  }
   for (const pose of CAT_POSE_CYCLE.slice(1)) {
     const art = species === 'cat' ? animals.catPosePreview(catId, pose) : null;
     world.style.setProperty('--animal-' + pose, art ? 'url("' + art.asset + '")' : 'none');
@@ -1999,11 +2006,9 @@ function showAnimalView(mode, pose, cue = '', detail = '', buttons = '', title) 
   const species = animalEncounter.species;
   const name = animalName(animalEncounter);
   const artwork = animals.appearance(species, animalEncounter.catId);
-  const imageLoad = preloadSceneBackground(artwork.atlas, 'high');
-  updateAnimalPortraitLoading(imageLoad, animalEncounter.id);
   applyAnimalArtwork(world);
   world.dataset.mode = mode;
-  world.dataset.pose = pose;
+  setAnimalScenePose(world, pose);
   if (species === 'goose' && mode !== 'pet') {
     transitionAnimalPose(species, pose, pose === 'startled' ? 360 : 520);
   }
@@ -2021,30 +2026,31 @@ function showAnimalView(mode, pose, cue = '', detail = '', buttons = '', title) 
   (mode === 'pet' ? target : $('#animalTitle')).focus({ preventScroll: true });
 }
 
-function updateAnimalPortraitLoading(imageLoad, encounterId) {
-  const loading = $('#animalPortraitLoading');
-  const world = $('#animalWorld');
-  const controls = $('#animalControls');
-  const archives = $('#catArchiveActions');
-  const petTarget = $('#animalPetTarget');
-  const setLoading = (active) => {
-    loading.hidden = !active;
-    world.dataset.artLoading = active ? 'true' : 'false';
-    controls.inert = active;
-    archives.inert = active;
-    petTarget.inert = active;
-  };
-  if (imageLoad === true) { setLoading(false); return; }
-  if (imageLoad === false) {
-    setLoading(false);
-    showToast('动物图片暂时无法载入，请返回地图重试。');
-    return;
-  }
-  setLoading(true);
+function setAnimalPortraitLoading(active) {
+  $('#animalPortraitLoading').hidden = !active;
+  $('#animalControls').inert = active;
+  $('#catArchiveActions').inert = active;
+  $('#animalPetTarget').inert = active;
+}
+
+function setAnimalScenePose(world, pose) {
+  world.dataset.pose = pose;
+  const encounter = animalEncounter;
+  const { species, catId } = encounter;
+  const isCat = species === 'cat';
+  const portrait = isCat ? animals.catPosePreview(catId, pose) : null;
+  const loadRevision = ++animalPortraitLoadRevision;
+  const imageLoad = preloadSceneBackground(portrait?.asset ?? animals.appearance(species, catId).atlas, 'high');
+  world.dataset.catPortraitReady = String(isCat && imageLoad === true);
+  setAnimalPortraitLoading(!isCat && imageLoad !== true && imageLoad !== false);
+  if (imageLoad === true) return;
   Promise.resolve(imageLoad).then(loaded => {
-    if (animalEncounter?.id !== encounterId) return;
-    setLoading(false);
-    if (!loaded) showToast('动物图片暂时无法载入，请返回地图重试。');
+    if (animalEncounter !== encounter || loadRevision !== animalPortraitLoadRevision || !animalDialog?.open) return;
+    if (isCat) world.dataset.catPortraitReady = String(loaded);
+    else {
+      setAnimalPortraitLoading(false);
+      if (!loaded) showToast('动物图片暂时无法载入，请返回地图重试。');
+    }
   });
 }
 
@@ -2064,7 +2070,7 @@ function cycleCatPose() {
   const world = $('#animalWorld');
   const next = (CAT_POSE_CYCLE.indexOf(world.dataset.pose) + 1) % CAT_POSE_CYCLE.length;
   const pose = CAT_POSE_CYCLE[next];
-  world.dataset.pose = pose;
+  setAnimalScenePose(world, pose);
   $('#animalSpeech').textContent = pose === 'special' ? animals.CATS[animalEncounter.catId].specialCue : '';
 }
 
@@ -2103,7 +2109,9 @@ function renderCatProfile(content, archive) {
 }
 
 function renderCatAlbum(content, archive) {
-  content.innerHTML = '<figure class="cat-album"><img class="cat-album-photo">'
+  content.innerHTML = '<figure class="cat-album"><div class="cat-album-stage"><img class="cat-album-photo" hidden>'
+    + '<span class="cat-album-status" role="status" hidden></span>'
+    + '<button type="button" class="cat-album-retry" hidden>重试</button></div>'
     + '<figcaption class="cat-album-navigation">'
     + '<button type="button" data-cat-photo-step="-1">上一张</button>'
     + '<span class="cat-album-page" aria-live="polite"></span>'
@@ -2111,13 +2119,34 @@ function renderCatAlbum(content, archive) {
     + '</figcaption></figure>';
   const photo = content.querySelector('.cat-album-photo');
   const page = content.querySelector('.cat-album-page');
+  const status = content.querySelector('.cat-album-status');
+  const retry = content.querySelector('.cat-album-retry');
   const { photos, name } = archive;
   let index = 0;
-  function showPhoto() {
-    photo.alt = name + '的实拍照片 ' + (index + 1);
-    photo.src = photos[index];
-    page.textContent = (index + 1) + ' / ' + photos.length;
+  let request = 0;
+  async function showPhoto() {
+    const current = ++request;
+    const requestedIndex = index;
+    const src = photos[requestedIndex];
+    const imageLoad = preloadSceneBackground(src, 'high');
+    retry.hidden = true;
+    status.textContent = '正在加载第 ' + (requestedIndex + 1) + ' 张照片…';
+    status.hidden = imageLoad === true;
+    const loaded = await imageLoad;
+    if (request !== current || !photo.isConnected || !catArchiveDialog.open) return;
+    if (!loaded) {
+      status.textContent = '照片加载失败';
+      retry.hidden = false;
+      return;
+    }
+    photo.alt = name + '的实拍照片 ' + (requestedIndex + 1);
+    photo.src = src;
+    photo.hidden = false;
+    page.textContent = (requestedIndex + 1) + ' / ' + photos.length;
+    status.hidden = true;
+    if (photos.length > 1) preloadSceneBackground(photos[(requestedIndex + 1) % photos.length]);
   }
+  retry.addEventListener('click', showPhoto);
   for (const button of content.querySelectorAll('[data-cat-photo-step]')) {
     button.addEventListener('click', () => {
       index = (index + Number(button.dataset.catPhotoStep) + photos.length) % photos.length;
@@ -2166,7 +2195,9 @@ function updateAnimalTiming() {
   }
   if (calm !== animalTiming.calm) {
     animalTiming.calm = calm;
-    world.dataset.pose = calm ? 'calm' : 'alert';
+    const pose = calm ? 'calm' : 'alert';
+    if (species === 'cat' && world.dataset.pose !== pose) setAnimalScenePose(world, pose);
+    else world.dataset.pose = pose;
   }
   if (typeof requestAnimationFrame === 'function') animalFrame = requestAnimationFrame(updateAnimalTiming);
 }
@@ -2484,8 +2515,7 @@ const SCENE_BACKGROUND_ASSETS = [
   'assets/characters/lin-xia-sports-v1-20261125.webp',
   'assets/animals/fengye-20261124.webp',
   'assets/animals/minghu-20261124.webp',
-  ...(animals ? Object.values(animals.CATS).map(cat => cat.atlas) : []),
-  ...(animals ? [animals.appearance('goose').atlas] : [])
+  ...(animals ? [animals.CAT_MAP_ATLAS, animals.appearance('goose').atlas] : [])
 ];
 
 function preloadSceneBackground(src, priority = 'low') {
@@ -2507,6 +2537,7 @@ function preloadSceneBackground(src, priority = 'low') {
   const finish = (loaded) => {
     if (settled) return;
     settled = true;
+    clearTimeout(timeout);
     if (loaded) sceneAssetLoads.set(src, true);
     else {
       sceneAssetLoads.delete(src);
@@ -2514,6 +2545,10 @@ function preloadSceneBackground(src, priority = 'low') {
     }
     resolveLoad(loaded);
   };
+  const timeout = setTimeout(() => {
+    finish(false);
+    image.removeAttribute?.('src');
+  }, 12000);
   const decode = () => typeof image.decode === 'function'
     ? image.decode().then(() => finish(image.naturalWidth > 0), () => finish(image.naturalWidth > 0))
     : finish(image.naturalWidth > 0);
@@ -2526,8 +2561,9 @@ function preloadSceneBackground(src, priority = 'low') {
   sceneAssetImages.set(src, image);
   image.src = src;
   if (image.complete) {
-    decode();
-    return image.naturalWidth > 0;
+    const loaded = image.naturalWidth > 0;
+    finish(loaded);
+    return loaded;
   }
   return pending;
 }
@@ -4269,6 +4305,7 @@ if (typeof CampusDeveloperPanel !== 'undefined') {
     const drawer = $('#developerPanel'), wasOpen = drawer.open;
     if (wasOpen) drawer.close();
     animalDialog.showModal();
+    setAnimalScenePose(world, world.dataset.pose);
     if (wasOpen) drawer.showModal();
     if (animalTiming) updateAnimalTiming();
     animalReactionCallback = developerOriginalAnimal?.callback || null;

@@ -1725,12 +1725,13 @@ test('点击新游戏或继续游戏后立即进入流程，并在后台预载�
   };
   const finishImages = async ui => {
     const count = ui.evaluate('window.entryImages.length');
-    assert.equal(count, 13);
+    assert.equal(count, 8);
     const urls = JSON.parse(ui.evaluate('JSON.stringify(window.entryImages.map(image => image.url))'));
     assert.ok(urls.includes('assets/scenes/campus-afternoon-v1-20261125.webp'));
     assert.ok(urls.includes('assets/characters/chen-teacher-casual-v1-20261125.webp'));
     assert.ok(urls.includes('assets/characters/lin-xia-sports-v1-20261125.webp'));
-    assert.ok(urls.includes('assets/animals/cat-jupi-v10-20261124.webp'));
+    assert.ok(urls.includes('assets/animals/cat-map-20261124.webp'));
+    assert.ok(!urls.includes('assets/animals/cat-jupi-v10-20261124.webp'));
     assert.ok(urls.includes('assets/characters/zhou-ning-casual-v1-20261125.webp'));
     for (let index = 0; index < count; index++) {
       ui.evaluate('window.entryImages[' + index + '].naturalWidth = 1200; window.entryImages[' + index + '].onload()');
@@ -1776,19 +1777,28 @@ test('NPC背景和立绘在开局预载，并在打开人物时提升为高优�
   assert.ok(scene.includes('fetchpriority=\"high\" decoding=\"async\"'));
 });
 
-test('猫咪图集尚未载入时显示等待提示并停用互动，载入后恢复互动', async () => {
+test('猫咪当前姿势独立加载，等待期间可操作，旧姿势完成后不会覆盖当前姿势', async () => {
   const ui = app(memory(), false, true, true);
   ui.start();
   ui.evaluate('Image = class { constructor() { this.complete = false; this.naturalWidth = 0; window.catImageLoads = (window.catImageLoads || []).concat(this); } set src(value) { this.url = value; } }');
   ui.evaluate('openDeveloperAnimal(\"cat\", \"jupi\", state)');
   const loading = ui.element('#animalPortraitLoading');
-  assert.equal(loading.hidden, false);
-  assert.equal(ui.element('#animalControls').inert, true);
-  assert.equal(ui.element('#catArchiveActions').inert, true);
-  assert.match(ui.element('#animalButtons').innerHTML, /试着摸一下/);
-  ui.evaluate('window.catImageLoads[0].naturalWidth = 1254; window.catImageLoads[0].onload()');
-  await new Promise(resolve => setImmediate(resolve));
+  const world = ui.element('#animalWorld');
   assert.equal(loading.hidden, true);
   assert.equal(ui.element('#animalControls').inert, false);
   assert.equal(ui.element('#catArchiveActions').inert, false);
+  assert.equal(world.dataset.pose, 'alert');
+  ui.evaluate('cycleCatPose()');
+  assert.equal(world.dataset.pose, 'special');
+  assert.equal(world.dataset.catPortraitReady, 'false');
+  assert.equal(ui.evaluate('window.catImageLoads.length'), 2);
+  assert.match(ui.evaluate('window.catImageLoads[1].url'), /cat-jupi-paw-swipe/);
+  ui.evaluate('cycleCatPose()');
+  assert.equal(world.dataset.pose, 'standing');
+  ui.evaluate('window.catImageLoads[1].naturalWidth = 627; window.catImageLoads[1].onload()');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(world.dataset.catPortraitReady, 'false');
+  ui.evaluate('window.catImageLoads[2].naturalWidth = 627; window.catImageLoads[2].onload()');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(world.dataset.catPortraitReady, 'true');
 });
