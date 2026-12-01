@@ -60,6 +60,19 @@ test('0–29 只寒暄，30 起才出现本地点活动候选并接受邀请', (
   assert.equal(declined.state.npcConversation.id, ready.npcConversation.id);
 });
 
+test('兴趣练习可作为共同活动，仍受入门器材前置限制', () => {
+  let state = cast.meet(game.createGame({ seed: 'hobby-activity' }), 'linXia');
+  state = cast.set(state, 'linXia', { ...cast.get(state, 'linXia'), familiarity: 50 });
+  const withoutGear = { ...state, growth: { version: 1, purchased: {} } };
+  assert.equal(game.npcAvailability(withoutGear, 'linXia', 'hobbyPractice', undefined, { place: 'activity' }).ok, false);
+  const withGear = { ...state, growth: { version: 1, purchased: { hobbyGear: { term: 1, revision: 1 } } } };
+  const check = game.npcAvailability(withGear, 'linXia', 'hobbyPractice', undefined, { place: 'activity' });
+  assert.ok(check.ok, check.reason);
+  assert.equal(cast.activityLabel('linXia', 'hobbyPractice'), '一起练习兴趣');
+  assert.match(cast.activityReply('linXia', 'hobbyPractice'), /练一会儿/);
+  assert.ok(cast.MEMORIES.activity_hobbyPractice);
+});
+
 test('邀请只接受当前见面的地点，错误地点提示去哪里', () => {
   const state = conversation(50, 'think');
   assert.equal(game.npcAvailability(state, 'linXia', 'exercise', undefined, { place: 'think' }).ok, false);

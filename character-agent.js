@@ -29,11 +29,13 @@
   const FIRST_MEETING = {
     zhouNing: '你和玩家在图书馆因同一门课的作业相识。',
     chenTeacher: '你在玩家准备项目或竞赛时认识了这位玩家。',
-    linXia: '你在操场认识了这位玩家。'
+    linXia: '你在操场认识了这位玩家。',
+    yuZhiwei: '你和玩家在海洋馆志愿活动的南门集合时认识。'
   };
   const VOICE = {
     zhouNing: '慢热、认真，给对方留余地，熟悉以后说话更自在。',
-    chenTeacher: '说话直接，先听学生把话说完，需要时再帮对方理清问题。聊日常时可以像普通师长。'
+    chenTeacher: '说话直接，先听学生把话说完，需要时再帮对方理清问题。聊日常时可以像普通师长。',
+    yuZhiwei: '日常说话自然、具体，不端着；越熟越轻快、爱笑，会主动打趣；书卷气只在谈书、书法或情绪时偶尔露一处。'
   };
   const MEMORY_TAG_WORDS = [
     ['学习', /学习|课程|上课|复习|自习|考试|成绩|挂科|补习/],
@@ -46,7 +48,8 @@
     ['约定', /约定|答应|改天|一起|下次|承诺/],
     ['心情', /难过|烦|焦虑|害怕|担心|开心|疲惫|累/],
     ['朋友', /朋友|室友|同学|老师|谢谢|相信/],
-    ['音乐', /音乐|听歌|歌曲|歌手|歌单|陈奕迅|富士山下/]
+    ['音乐', /音乐|听歌|歌曲|歌手|歌单|陈奕迅|富士山下/],
+    ['阅读', /小说|阅读|看书|文学|书法|练字|字帖/]
   ];
   const CAMEOS = {
     campusDiscussion: { place: 'library', line: '刚好也在讨论这门课，要不要一起听听？' },
@@ -1290,7 +1293,7 @@
     const available = preferred.map(id => candidates.find(item => item.id === id)).filter(Boolean);
     return available.length ? { key, kind: 'proactive', candidates: available, place, context } : null;
   }
-  function personaMemory(persona, text, previousTurn, topicHistory, useBriefMemories, stage) {
+  function personaMemory(persona, text, previousTurn, topicHistory, useBriefMemories, stage, owner = '角色') {
     let privateTopic = false;
     let contextualFollowUp = false;
     let matches = persona.memories.map(memory => {
@@ -1332,6 +1335,25 @@
         if (!continuing) return memory.disclosure.opening;
         return feelings;
       }
+      if (memory.private) {
+        const info = memory.private;
+        const direct = info.cue.test(text);
+        const follows = info.followUp?.test(text) || false;
+        if (/换个话题|不聊这个|不说这个/.test(text)) return '';
+        let continuing = false;
+        for (const turn of topicHistory) {
+          if (info.cue.test(turn.text) || info.cue.test(turn.reply)) { continuing = true; break; }
+          if (/换个话题|不聊这个|不说这个/.test(turn.text)) { continuing = false; break; }
+        }
+        const followContext = follows && continuing;
+        if (!direct && !followContext) return '';
+        privateTopic = true;
+        if (stage !== '深入了解' && stage !== '相知') return info.disclosure?.[stage] || info.disclosure?.['初识'] || '';
+        if (info.emotionalFollowUp?.test(text)) return info.close;
+        if (followContext) return info.detail;
+        if (info.storyRequest?.test(text) || !continuing) return info.opening;
+        return info.close;
+      }
       if (useBriefMemories && memory.brief?.cue.test(text) && !memory.brief.detailCue.test(text)) return memory.brief.text;
       return memory.cue.test(text) ? memory.text : '';
     }).filter(Boolean);
@@ -1341,7 +1363,7 @@
         .map(memory => memory.text);
     }
     if (!matches.length) return '';
-    const heading = '林夏自己的往事，视话题和亲疏决定是否说出口。\n';
+    const heading = owner + '自己的往事，视话题和亲疏决定是否说出口。\n';
     let content = heading + matches[0];
     const secondary = !contextualFollowUp && matches[1];
     if (secondary) {
@@ -1395,7 +1417,6 @@
     ['rest', /休息/],
     ['chat', /宿舍生活|聊聊宿舍/]
   ];
-  const INVITE_STORY_WORDS = { linXia: /接力|计时|配速/, zhouNing: /展示|试讲/, chenTeacher: /复盘/ };
   const INVITE_PAST = /的时候|之前|之后|那会儿|那时|以前|上次|上周|那次|当年|的日子|回忆|怀念|故事|约好|说好|答应过/;
   const INVITE_A_OR_NOT_A = /(跑|去|要|想|来|打|练|看|玩)不\1/;
   const INVITE_EXPLICIT = new RegExp('要不要|陪我|陪你|跟你|咱们|咱俩|一起去|一块去|帮我(?:计时|记|看表)|帮你(?:计时|记|看表)'
@@ -1422,7 +1443,7 @@
       }
       for (const id of matches) if (!found.includes(id)) found.push(id);
     }
-    if (INVITE_STORY_WORDS[npcId]?.test(String(text).split(/[，,。！？?!；;、\s]+/).filter(part => !INVITE_REFUSAL.test(part)).join('，'))) found.push(p.storyId);
+    if (p.storyWords?.test(String(text).split(/[，,。！？?!；;、\s]+/).filter(part => !INVITE_REFUSAL.test(part)).join('，'))) found.push(p.storyId);
     return found;
   }
   // 邀约措辞标记：与活动词同句出现即视为提议（覆盖“一起慢跑”等动词组合）。
@@ -1444,7 +1465,7 @@
   }
   const INVITE_WORD_MAP = new Map(INVITE_ACTIVITY_WORDS);
   function inviteWordPattern(npcId, id) {
-    return id === cast.profile(npcId)?.storyId ? INVITE_STORY_WORDS[npcId] : INVITE_WORD_MAP.get(id);
+    return id === cast.profile(npcId)?.storyId ? cast.profile(npcId)?.storyWords : INVITE_WORD_MAP.get(id);
   }
   function agreedInvite(state, npcId, say, invited) {
     if (INVITE_DECLINE.test(say) || /[？?]\s*$/.test(say)) return null;
@@ -1636,6 +1657,9 @@
     const relationshipGuidance = ['chat', 'proactive'].includes(kind)
       ? p.persona?.relationshipGuidance?.[stage === '初次见面' ? '初识' : stage]
       : '';
+    const romanceGuidance = ['chat', 'proactive'].includes(kind) && person?.romance?.status === 'dating'
+      ? p.persona?.romanceGuidance
+      : '';
     const habit = p.persona?.delegationHabit;
     const previousText = habit && kind === 'chat' && text
       ? (round ? roundTurns.at(-1) : recentChatTurns(state, npcId, saved.messages, 1)[0])?.text || ''
@@ -1648,6 +1672,17 @@
         : '上回提过的事还没说结果，可以问后来怎么样。过去的经历和爱好按话题聊。';
       task = '自由交谈：你们是同学，先沿着正在聊的事接话。对方简单确认、话题已经说完时，应一声就够。' + conversation +
         '地点只说明你们现在在哪儿。具体事实只用游戏记录、已有记忆或明确对话。营业、课表、行踪或往事没给答案，就说不清楚，别估时间、补细节或假装见过。玩家的安排只算玩家的，往事不能证明今天。追问也要把假设当假设，传闻和提议按原意接。喜好、感受和打算照常说。' +
+        '不要主动邀约。闲聊和「有空一起」用 intent none。玩家明确提出现在一起做某项可用活动，而且你也愿意时，才填对应 intent。';
+    } else if (npcId === 'yuZhiwei' && kind === 'chat') {
+      const conversation = newAcquaintanceChat
+        ? '初识时像普通同届同学一样打招呼、回答问题，按问到的内容说完就停。对方只回好、嗯、行、哈哈时，应一声或接一个具体问题，不要把小回应解释成比喻、诗句或命运。'
+        : stage === '熟悉'
+          ? '到熟悉阶段，比初识放松一些：自然接话，轻松时会笑，也可以主动说一句自己的近况，但还不突然热络。'
+          : stage === '熟络'
+            ? '到熟络阶段，语气要明显更轻快、更阳光：常带笑意，主动接梗、打趣、卖关子，也肯自嘲或说自己的小得意、小糗事。不要仍然用初识时客气、稳重的带队口吻。'
+            : '到亲近阶段，语气亲近、明亮：会主动开小玩笑、打趣，直接说自己的小得意和小别扭；想一起做什么可以直说，但不替对方安排。';
+      task = '自由交谈：先回应玩家最后一句。' + conversation +
+        '你的书卷气体现在判断、分寸和关心，不体现在辞藻。日常说话自然、具体、直接；不要描述对方话语的形态，不要用旁白腔，多数回复不用比喻。只有谈小说、书法、情绪或回忆时，才可以偶尔用一处比喻或引文。' +
         '不要主动邀约。闲聊和「有空一起」用 intent none。玩家明确提出现在一起做某项可用活动，而且你也愿意时，才填对应 intent。';
     } else if (npcId === 'linXia' && kind === 'proactive') {
       task = '主动问候：按当前的相处分寸打个招呼。提起旧事时，以两人确实经历或聊过的事为依据。intent 用 none。';
@@ -1700,6 +1735,7 @@
       ...profileRows,
       scene + '关系：' + stage + (person ? '（相识度 ' + person.familiarity + '）' : '') + '。你现在' + current.moodLabel + '、' + current.energyLabel + '。' + goalContext +
         (relationshipGuidance ? '\n本阶段的相处分寸：' + relationshipGuidance : '') +
+        (romanceGuidance ? '\n恋爱关系：' + romanceGuidance : '') +
         (occasion?.context ? '\n眼前情况：' + occasion.context : '') +
         (pendingLabel ? '\n尚未答复的界面邀请：' + pendingLabel + '。可以继续聊眼前话题，无需重提。' : '')
         + (allowLookup ? '\n\n' + RECALL_LOOKUP_PROMPT[0] : ''),
@@ -1734,7 +1770,7 @@
       const identityRow = identityParts.length
         ? [{ role: 'user', content: '玩家资料（这名玩家亲口对你说过）：玩家' + identityParts.join('，') + '。' + identityGuidance }] : [];
       const facts = selectFacts(factRows(history, npcId, round.fromRevision - 1), Math.min(2, room));
-      const excerpt = p.persona && text && personaMemory(p.persona, text, roundTurns.at(-1), roundTurns.slice().reverse(), newAcquaintanceChat, stage);
+      const excerpt = p.persona && text && personaMemory(p.persona, text, roundTurns.at(-1), roundTurns.slice().reverse(), newAcquaintanceChat, stage, p.name);
       const ownMemory = excerpt && room - facts.length > 4 ? [{ role: 'system', content: excerpt.content }] : [];
       if (recall === undefined) {
         const plan = recallPlan(state, npcId, text);
@@ -1761,7 +1797,7 @@
     const recentTurns = recentChatTurns(state, npcId, saved.messages, RECENT_CHAT_TURNS);
     const retained = Math.min(recentTurns.length, Math.max(RETAINED_CHAT_TURNS, uncovered), room - facts.length);
     let turns = recentTurns.slice(recentTurns.length - retained);
-    const excerpt = p.persona && text ? personaMemory(p.persona, text, recentTurns.at(-1), newestChatTurns(state, npcId, saved.messages), newAcquaintanceChat, stage) : '';
+    const excerpt = p.persona && text ? personaMemory(p.persona, text, recentTurns.at(-1), newestChatTurns(state, npcId, saved.messages), newAcquaintanceChat, stage, p.name) : '';
     const recentPairs = Math.min(RETAINED_CHAT_TURNS, turns.length);
     const roomAfterFacts = room - facts.length;
     const ownMemory = excerpt && roomAfterFacts > 2 * recentPairs ? [{ role: 'system', content: excerpt.content }] : [];

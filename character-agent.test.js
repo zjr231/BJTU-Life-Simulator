@@ -820,7 +820,7 @@ test('林夏留出往事位置时仍保留摘要、正式拒绝和最近两轮�
   ]).concat(current));
 });
 
-test('十二个对照场景通过真实中转的请求组装与意图解析', async () => {
+test('提示词对照场景通过真实中转的请求组装与意图解析', async () => {
   for (const scenario of scenarios) {
     const { npcId, kind, inputs, intents, context } = scenario;
     let state = game.createGame({ seed: 'npc-prompt-evaluation' });

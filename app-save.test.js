@@ -81,8 +81,14 @@ test('南门分流入口与实习事件链指示器', () => {
   ui.evaluate('state = { ...state, term: 3 }; openPlace("gate")');
   const hub = ui.element('#actionList').innerHTML;
   assert.match(hub, /data-gate-section="partTime"/);
+  assert.match(hub, /data-gate-section="volunteer"/);
   assert.match(hub, /data-gate-section="internship"/);
   assert.doesNotMatch(hub, /action-card/);
+  ui.click('#actionList', { gateSection: 'volunteer' });
+  assert.match(ui.element('#actionList').innerHTML, /海洋馆志愿/);
+  assert.match(ui.element('#actionList').innerHTML, /第一次报名/);
+  ui.click('#backButton');
+  assert.match(ui.element('#actionList').innerHTML, /data-gate-section="volunteer"/);
   // 兼职赚钱：只有勤工助学；顶部按钮变为“返回南门”，点击后回到两个入口
   ui.click('#actionList', { gateSection: 'partTime' });
   assert.match(ui.element('#actionList').innerHTML, /校内勤工助学/);
@@ -113,6 +119,25 @@ test('南门分流入口与实习事件链指示器', () => {
   const done = ui.element('#actionList').innerHTML;
   assert.match(done, /已完成/);
   assert.match(done, /已办理/);
+});
+
+test('南门志愿初见选择后直接进入余知微聊天', () => {
+  const ui = app();
+  ui.start();
+  ui.evaluate('dialog.close(); activePlace = "gate"; gateSection = "volunteer"; renderActions()');
+  ui.click('#actionList', { action: 'aquariumVolunteer', revision: String(ui.evaluate('state.revision')) });
+  ui.flush();
+  assert.equal(ui.evaluate('state.pendingEvent.id'), 'aquariumVolunteerMeet');
+  assert.equal(ui.evaluate('game.EVENTS.aquariumVolunteerMeet.choices.length'), 1);
+  ui.click('#dialogBody', {
+    eventChoice: 'join',
+    revision: String(ui.evaluate('state.revision')),
+    instance: ui.evaluate('state.pendingEvent.instanceId')
+  });
+  ui.flush();
+  assert.equal(ui.evaluate('state.npcConversation?.npcId'), 'yuZhiwei');
+  assert.match(ui.element('#dialogBody').innerHTML, /第一次来海洋馆这边吧/);
+  assert.match(ui.element('#dialogBody').innerHTML, /id="zhouChatForm"/);
 });
 
 test('校园卡赔偿余额不足时归还入口可用，界面明确说明待还金额', () => {
@@ -752,10 +777,12 @@ test('地图与关系面板先进入地点，固定人物只在八个允许地�
     ui.evaluate('openPlace(' + JSON.stringify(place) + ')');
     const contacts = ui.element('#actionList').innerHTML;
     for (const id of Object.keys(game.npcCast.PROFILES)) {
-      assert.equal(contacts.includes('data-character-open="' + id + '"'), !excluded.includes(place), place + ':' + id);
+      const profile = game.npcCast.profile(id);
+      const visible = !excluded.includes(place) && (!profile.contactPlaces || profile.contactPlaces.includes(place));
+      assert.equal(contacts.includes('data-character-open="' + id + '"'), visible, place + ':' + id);
       ui.click('#actionList', { characterOpen: id });
-      assert.equal(ui.evaluate('dialog.open'), !excluded.includes(place), place);
-      if (!excluded.includes(place)) {
+      assert.equal(ui.evaluate('dialog.open'), visible, place);
+      if (visible) {
         assert.equal(ui.evaluate('activeNpcId'), id);
         assert.match(ui.element('#dialogBody').innerHTML, new RegExp(title + ' · 与'));
         ui.click('#dialogBody', { vnUi: 'close' });
@@ -2006,7 +2033,7 @@ function queueTermReflections(ui) {
   ui.click('#endTermButton');
   ui.click('#dialogButtons', { dialogAction: 'settle', revision: String(ui.evaluate('state.revision')) });
   assert.equal(ui.evaluate('dialogMode'), 'summary');
-  assert.equal(replies.size, 3);
+  assert.equal(replies.size, 4);
   const pending = ui.evaluate('new Map([...npcReflectionJobs].map(([id, job]) => [id, job.promise]))');
   return async (npcId, text) => {
     const name = game.npcCast.profile(npcId).name;
@@ -2028,11 +2055,13 @@ test('学期末三位人物的反思乱序返回，进入下学期后也都能�
   const nextTermState = ui.evaluate('state');
   await reply('zhouNing', '一起准备课程展示');
   await reply('chenTeacher', '一起复盘项目方案');
+  await reply('yuZhiwei', '一起带完海洋馆的志愿队伍');
 
   const memories = nextTermState.npcAgentMemory.byNpc;
   assert.equal(memories.linXia.lastReflection?.text, '一起练习接力');
   assert.equal(memories.zhouNing.lastReflection?.text, '一起准备课程展示');
   assert.equal(memories.chenTeacher.lastReflection?.text, '一起复盘项目方案');
+  assert.equal(memories.yuZhiwei.lastReflection?.text, '一起带完海洋馆的志愿队伍');
   assert.equal(ui.evaluate('state'), nextTermState);
   assert.ok(Object.values(memories).every(memory => memory.lastReflection.term === 1));
   assert.equal(game.characterAgent.validAgentMemory(nextTermState), true);

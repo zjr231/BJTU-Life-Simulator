@@ -164,7 +164,7 @@
       for (const [index, entry] of state.history.entries()) {
         if (!object(entry) || entry.revision !== index + 1 || typeof entry.commandId !== 'string' || !entry.commandId.length || entry.commandId.length > 128 || entry.commandId !== state.processedCommands[index] || !integer(entry.term, 1, state.term) || !object(entry.command)) return fail('操作历史');
         const command = entry.command;
-        if (!['executeAction', 'purchaseGrowth', 'chooseBudget', 'setTargetPosition', 'settleInternship', 'completeBasketball', 'submitEventChoice', 'selectCourses', 'beginExam', 'updateExamAnswers', 'submitExam', 'cheatExam', 'endTerm', 'continueGame', 'chooseEnding', 'chatWithNpc', 'interactWithAnimal', 'interactWithZhouNing', 'recordZhouNingDialogue', 'resolveZhouNingProposal', 'beginNpcConversation', 'endNpcConversation', 'recordNpcDialogue', 'resolveNpcProposal', 'runNpcStory', 'attachNpcToEvent'].includes(command.operation)) return fail('历史操作类型');
+        if (!['executeAction', 'purchaseGrowth', 'chooseBudget', 'setTargetPosition', 'settleInternship', 'completeBasketball', 'submitEventChoice', 'selectCourses', 'beginExam', 'updateExamAnswers', 'submitExam', 'cheatExam', 'endTerm', 'continueGame', 'chooseEnding', 'chatWithNpc', 'interactWithAnimal', 'interactWithZhouNing', 'recordZhouNingDialogue', 'resolveZhouNingProposal', 'beginNpcConversation', 'endNpcConversation', 'recordNpcDialogue', 'resolveNpcProposal', 'confessNpc', 'runNpcStory', 'attachNpcToEvent'].includes(command.operation)) return fail('历史操作类型');
         if (command.operation === 'interactWithAnimal'
           && (!backgroundReplay.ok || !same(entry, { ...backgroundReplay.state.history[index], commandId: entry.commandId }))) return fail('动物互动结果与历史不一致');
         if (command.operation === 'purchaseGrowth') {
@@ -238,11 +238,12 @@
         }
         if (command.npcCastVersion !== undefined && (![1, 2].includes(command.npcCastVersion) || !['executeAction','completeBasketball','submitEventChoice','recordNpcDialogue','resolveNpcProposal','runNpcStory','attachNpcToEvent'].includes(command.operation))) return fail('多人物命令版本');
         if (command.npcEmotionVersion !== undefined && (command.npcEmotionVersion !== 1 || command.operation !== 'recordNpcDialogue' || command.npcCastVersion !== 2)) return fail('人物情绪结算版本');
-        if (['beginNpcConversation','endNpcConversation','recordNpcDialogue','resolveNpcProposal','runNpcStory','attachNpcToEvent'].includes(command.operation) && (!backgroundReplay.ok || !same(entry, {...backgroundReplay.state.history[index], commandId: entry.commandId}))) return fail('人物会话与历史不一致');
+        if (['beginNpcConversation','endNpcConversation','recordNpcDialogue','resolveNpcProposal','confessNpc','runNpcStory','attachNpcToEvent'].includes(command.operation) && (!backgroundReplay.ok || !same(entry, {...backgroundReplay.state.history[index], commandId: entry.commandId}))) return fail('人物会话与历史不一致');
         if (command.npcSupportVersion !== undefined && (command.npcSupportVersion !== 1 || !['executeAction', 'completeBasketball', 'submitEventChoice', 'resolveZhouNingProposal', 'runNpcStory', 'resolveNpcProposal'].includes(command.operation))) return fail('人物辅助规则版本');
         const replaySupport = backgroundReplay.ok ? backgroundReplay.state.history[index]?.support : undefined;
         if ((entry.support !== undefined || replaySupport !== undefined) && (!backgroundReplay.ok || !same(entry.support, replaySupport) || !same(entry.changes, backgroundReplay.state.history[index].changes))) return fail('人物辅助收益与历史不一致');
         if (command.operation === 'recordZhouNingDialogue' && (!object(command.data) || !backgroundReplay.ok || !same(entry.dialogue, backgroundReplay.state.history[index]?.dialogue) || !same(entry.changes, backgroundReplay.state.history[index]?.changes))) return fail('人物对话与历史不一致');
+        if (command.operation === 'confessNpc' && (!object(command.data) || !game.npcCast.profile(command.data.npcId) || !backgroundReplay.ok || !same(entry.relationship, backgroundReplay.state.history[index]?.relationship))) return fail('表白记录');
         if (command.operation === 'resolveZhouNingProposal' && (!['accept', 'decline'].includes(command.id) || !integer(command.proposalRevision, 1, entry.revision - 1) || !backgroundReplay.ok || !same(entry, { ...backgroundReplay.state.history[index], commandId: entry.commandId }))) return fail('人物邀请与历史不一致');
         if (command.agentProposalRevision !== undefined && (command.operation !== 'completeBasketball' || !integer(command.agentProposalRevision, 1, entry.revision - 1))) return fail('球场邀请记录');
         if (command.zhouCameo !== undefined && (command.operation !== 'submitEventChoice' || command.zhouCameo !== true || !own(game.characterAgent.CAMEOS, entry.event))) return fail('偶遇事件记录');
@@ -301,9 +302,10 @@
       } else if (backgroundReplay.ok && backgroundReplay.state.relationships?.introSeen) return fail('缺少人物关系记录');
       if (relation?.people !== undefined || relation?.director !== undefined || relation?.eventCompanion !== undefined) {
         if (!backgroundReplay.ok || !same(relation, backgroundReplay.state.relationships)) return fail('多人物状态与历史不一致');
-        if (relation.people !== undefined && (!object(relation.people) || Object.keys(relation.people).some(id => !['chenTeacher','linXia'].includes(id)))) return fail('人物索引');
+        if (relation.people !== undefined && (!object(relation.people) || Object.keys(relation.people).some(id => !['chenTeacher','linXia','yuZhiwei'].includes(id)))) return fail('人物索引');
         for (const [id, person] of Object.entries(relation.people || {})) {
           if (!object(person) || !integer(person.metTerm,1,state.term) || !integer(person.familiarity,0,100) || !integer(person.studies,0,96) || !object(person.abilities) || Object.keys(person.abilities).length !== 3 || !['academic','social','sport'].every(key=>integer(person.abilities[key],0,100)) || !Array.isArray(person.memories) || !person.memories.every(key=>own(game.npcCast.MEMORIES,key))) return fail('新增人物资料');
+          if (person.romance !== undefined && (!object(person.romance) || person.romance.status !== 'dating' || !['player','npc'].includes(person.romance.initiator) || !integer(person.romance.sinceTerm,1,state.term))) return fail('人物恋爱状态');
           const life=person.life, usage=person.usage;
           if (!object(life) || !integer(life.energy,0,100) || !integer(life.mood,0,100) || ![game.npcCast.profile(id).goalId,'explore'].includes(life.goal) || !own(game.PLACES,life.lastPlace) || !(life.lastActivity===null || own(ACTIONS,life.lastActivity)) || !object(life.activities) || !Object.entries(life.activities).every(([key,count])=>own(ACTIONS,key)&&integer(count,1,96))) return fail('新增人物生活状态');
           if (!object(usage) || !integer(usage.term,1,state.term) || !integer(usage.interactions,0,id==='chenTeacher'?2:4) || !integer(usage.talkGrowth,0,8) || !integer(usage.talks,0,2)) return fail('人物互动次数');

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 720" role="img" aria-label="余知微占位立绘">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f3b4c"/>
+      <stop offset="0.55" stop-color="#4d6178"/>
+      <stop offset="1" stop-color="#8fa3b8"/>
+    </linearGradient>
+    <linearGradient id="coat" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e8edf2"/>
+      <stop offset="1" stop-color="#b9c6d3"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="720" fill="url(#bg)"/>
+  <circle cx="392" cy="104" r="76" fill="#ffffff" opacity="0.08"/>
+  <circle cx="86" cy="600" r="110" fill="#ffffff" opacity="0.06"/>
+  <path d="M96 720c6-126 58-206 144-206s138 80 144 206z" fill="url(#coat)"/>
+  <path d="M192 514c0-44 18-66 48-66s48 22 48 66l-20 40h-56z" fill="#f2d3bd"/>
+  <ellipse cx="240" cy="344" rx="84" ry="104" fill="#f6dcc6"/>
+  <path d="M156 336c0-92 38-140 84-140s84 48 84 140c-12-36-28-58-48-68-12 26-38 42-72 46-18 2-34 10-48 22z" fill="#2b2b33"/>
+  <path d="M184 470c18 18 36 26 56 26s38-8 56-26l8 44h-128z" fill="#f6dcc6"/>
+  <circle cx="212" cy="350" r="6" fill="#3a3a42"/>
+  <circle cx="268" cy="350" r="6" fill="#3a3a42"/>
+  <path d="M224 394c10 8 22 8 32 0" fill="none" stroke="#b56b62" stroke-width="5" stroke-linecap="round"/>
+  <path d="M168 540l18 180M312 540l-18 180" stroke="#97a8b8" stroke-width="10" stroke-linecap="round"/>
+  <rect x="34" y="40" width="152" height="42" rx="21" fill="#10151d" opacity="0.55"/>
+  <text x="110" y="68" text-anchor="middle" font-family="'Microsoft YaHei',sans-serif" font-size="22" fill="#ffffff">余知微 · 占位</text>
+</svg>
