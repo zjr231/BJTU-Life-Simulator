@@ -1,17 +1,15 @@
 'use strict';
 const { DatabaseSync } = require('node:sqlite');
-const { createHmac } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
+// New writes are limited to the five events that prove the project is still in
+// use. Older fine-grained events remain in the table as historical rows and are
+// simply ignored by the usage report.
 const EVENT_TYPES = new Set([
-  'page_open', 'game_start', 'game_load', 'game_save', 'game_exit',
-  'term_start', 'term_complete', 'event_trigger', 'event_choice',
-  'npc_dialogue_start', 'npc_dialogue_complete', 'ending_reached',
-  'feedback_submit', 'asset_error', 'client_error'
+  'page_open', 'game_start', 'term_complete', 'game_save', 'ending_reached'
 ]);
 const MAX_BATCH = 20;
-const MAX_PAYLOAD = 2000;
 const MAX_SKEW = 7 * 24 * 60 * 60 * 1000;
 const ID_PATTERN = /^(?:[a-f0-9]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
@@ -23,15 +21,6 @@ function shortText(value, limit) {
   return typeof value === 'string' && value.length > 0 && value.length <= limit;
 }
 
-function payloadOf(value) {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== 'object' || Array.isArray(value)) return false;
-  let text;
-  try { text = JSON.stringify(value); } catch (_) { return false; }
-  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > MAX_PAYLOAD) return false;
-  return text;
-}
-
 // Returns the normalised row or null when any field is out of contract.
 function normalise(event, now, skew = MAX_SKEW) {
   if (!event || typeof event !== 'object' || Array.isArray(event)) return null;
@@ -40,13 +29,21 @@ function normalise(event, now, skew = MAX_SKEW) {
   if (event.runId !== undefined && event.runId !== null && !isId(event.runId)) return null;
   if (!Number.isSafeInteger(event.occurredAt) || Math.abs(now - event.occurredAt) > skew) return null;
   if (event.gameVersion !== undefined && event.gameVersion !== null && !shortText(event.gameVersion, 64)) return null;
-  if (event.clientType !== undefined && event.clientType !== null && !shortText(event.clientType, 32)) return null;
-  if (event.term !== undefined && event.term !== null
-    && (!Number.isInteger(event.term) || event.term < 1 || event.term > 8)) return null;
-  if (event.sceneId !== undefined && event.sceneId !== null && !shortText(event.sceneId, 64)) return null;
-  if (event.eventKey !== undefined && event.eventKey !== null && !shortText(event.eventKey, 96)) return null;
-  const payload = payloadOf(event.payload);
-  if (payload === false) return null;
+  // term is kept only to enforce "first term only" for term_complete.
+  if (event.eventType === 'term_complete') {
+    if (event.term !== 1) return null;
+  } else if (event.term !== undefined && event.term !== null) {
+    return null;
+  }
+  const term = event.eventType === 'term_complete' ? 1 : null;
+  // Player-chosen nickname, only attached to the start of a run.
+  let nickname = null;
+  if (event.nickname !== undefined && event.nickname !== null) {
+    if (event.eventType !== 'game_start') return null;
+    const value = typeof event.nickname === 'string' ? event.nickname.trim() : '';
+    if (!value || value.length > 24 || /[\u0000-\u001f]/.test(value)) return null;
+    nickname = value;
+  }
   return {
     eventId: event.eventId,
     anonymousPlayerId: event.anonymousPlayerId,
@@ -55,16 +52,12 @@ function normalise(event, now, skew = MAX_SKEW) {
     eventType: event.eventType,
     occurredAt: event.occurredAt,
     gameVersion: event.gameVersion || null,
-    clientType: event.clientType || null,
-    term: event.term ?? null,
-    sceneId: event.sceneId || null,
-    eventKey: event.eventKey || null,
-    payload
+    term,
+    nickname
   };
 }
 
 function openEvents(file, options = {}) {
-  const ipKey = typeof options.ipKey === 'string' ? options.ipKey : '';
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const skew = Number.isSafeInteger(options.skew) && options.skew > 0 ? options.skew : MAX_SKEW;
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -88,31 +81,29 @@ function openEvents(file, options = {}) {
       scene_id TEXT,
       event_key TEXT,
       payload_json TEXT,
-      ip_hash TEXT
+      ip_hash TEXT,
+      nickname TEXT
     );
     CREATE INDEX IF NOT EXISTS player_events_player ON player_events(anonymous_player_id, occurred_at);
     CREATE INDEX IF NOT EXISTS player_events_type_time ON player_events(event_type, occurred_at);
     CREATE INDEX IF NOT EXISTS player_events_run ON player_events(run_id);
     CREATE INDEX IF NOT EXISTS player_events_received ON player_events(received_at);
   `);
+  // Databases created before the nickname column existed get it added in place.
+  if (!db.prepare('PRAGMA table_info(player_events)').all().some(column => column.name === 'nickname')) {
+    db.exec('ALTER TABLE player_events ADD COLUMN nickname TEXT');
+  }
   const insert = db.prepare(`
     INSERT INTO player_events (
       event_id, anonymous_player_id, session_id, run_id, event_type, occurred_at,
-      received_at, game_version, client_type, term, scene_id, event_key, payload_json, ip_hash
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      received_at, game_version, client_type, term, scene_id, event_key, payload_json, ip_hash, nickname
+    ) VALUES (?,?,?,?,?,?,?,?,NULL,?,NULL,NULL,NULL,NULL,?)
     ON CONFLICT(event_id) DO NOTHING
   `);
   const countForPrune = db.prepare('SELECT COUNT(*) AS total FROM player_events WHERE occurred_at < ?');
   const deleteBefore = db.prepare('DELETE FROM player_events WHERE occurred_at < ?');
 
-  function hashIp(ip) {
-    if (!ipKey || typeof ip !== 'string' || !ip) return null;
-    // A per-day salt keeps yesterday's hash from being linkable to today's.
-    const day = new Date(now()).toISOString().slice(0, 10);
-    return createHmac('sha256', ipKey).update(day + '|' + ip).digest('hex');
-  }
-
-  function record(input, context = {}) {
+  function record(input) {
     const batch = Array.isArray(input) ? input : [input];
     if (!batch.length) return { status: 400, error: '事件格式有误' };
     if (batch.length > MAX_BATCH) return { status: 400, error: '事件数量超出上限' };
@@ -123,15 +114,13 @@ function openEvents(file, options = {}) {
       if (!row) return { status: 400, error: '事件格式有误' };
       rows.push(row);
     }
-    const ipHash = context.ipHash === undefined ? null : context.ipHash;
     let accepted = 0, duplicates = 0;
     db.exec('BEGIN IMMEDIATE');
     try {
       for (const row of rows) {
         const result = insert.run(
           row.eventId, row.anonymousPlayerId, row.sessionId, row.runId, row.eventType,
-          row.occurredAt, stamp, row.gameVersion, row.clientType, row.term,
-          row.sceneId, row.eventKey, row.payload, ipHash
+          row.occurredAt, stamp, row.gameVersion, row.term, row.nickname
         );
         if (result.changes) accepted += 1;
         else duplicates += 1;
@@ -157,7 +146,7 @@ function openEvents(file, options = {}) {
     return Number(db.prepare('SELECT COUNT(*) AS total FROM player_events').get().total);
   }
 
-  return { record, prune, size, hashIp, close: () => db.close(), EVENT_TYPES, MAX_BATCH };
+  return { record, prune, size, close: () => db.close(), EVENT_TYPES, MAX_BATCH };
 }
 
-module.exports = { openEvents, EVENT_TYPES, MAX_BATCH, MAX_PAYLOAD, isId };
+module.exports = { openEvents, EVENT_TYPES, MAX_BATCH, isId };

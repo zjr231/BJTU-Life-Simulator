@@ -17,11 +17,6 @@ function sample(overrides = {}) {
     eventType: 'page_open',
     occurredAt: Date.now(),
     gameVersion: '0.9.2',
-    clientType: 'desktop',
-    term: null,
-    sceneId: null,
-    eventKey: null,
-    payload: { path: '/' },
     ...overrides
   };
 }
@@ -41,34 +36,28 @@ async function fixture(t, { withEvents = true } = {}) {
   return { events, post, base };
 }
 
-test('单条与批量事件上报都返回写入数量，重复 event_id 幂等', async t => {
+test('五类事件单条与批量上报都计数，重复 event_id 幂等', async t => {
   const { events, post } = await fixture(t);
   const single = await post(sample());
   assert.equal(single.status, 200);
   assert.deepEqual(await single.json(), { ok: true, accepted: 1, duplicates: 0 });
 
-  const again = await post(sample({ eventId: sample().eventId }));
-  assert.equal(again.status, 200);
-
-  const batch = Array.from({ length: 20 }, () => sample());
-  const response = await post(batch);
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, accepted: 20, duplicates: 0 });
-  assert.equal(events.size(), 22);
+  const batch = [
+    sample({ eventType: 'game_start' }),
+    sample({ eventType: 'term_complete', term: 1 }),
+    sample({ eventType: 'game_save' }),
+    sample({ eventType: 'ending_reached' })
+  ];
+  assert.deepEqual(await (await post(batch)).json(), { ok: true, accepted: 4, duplicates: 0 });
+  assert.deepEqual(await (await post(batch)).json(), { ok: true, accepted: 0, duplicates: 4 });
+  assert.equal(events.size(), 5);
 });
 
-test('重复上报同一批事件不会重复写入', async t => {
+test('旧版细粒度事件、非第 1 学期和超长 payload 都被拒绝', async t => {
   const { events, post } = await fixture(t);
-  const batch = [sample(), sample()];
-  assert.deepEqual(await (await post(batch)).json(), { ok: true, accepted: 2, duplicates: 0 });
-  assert.deepEqual(await (await post(batch)).json(), { ok: true, accepted: 0, duplicates: 2 });
-  assert.equal(events.size(), 2);
-});
-
-test('非法类型、超长 payload、超大请求体和跨站来源都被拒绝', async t => {
-  const { events, post } = await fixture(t);
-  assert.equal((await post(sample({ eventType: 'drop_table' }))).status, 400);
-  assert.equal((await post(sample({ payload: { text: 'x'.repeat(4000) } }))).status, 400);
+  assert.equal((await post(sample({ eventType: 'npc_dialogue_start' }))).status, 400);
+  assert.equal((await post(sample({ eventType: 'client_error' }))).status, 400);
+  assert.equal((await post(sample({ eventType: 'term_complete', term: 2 }))).status, 400);
   assert.equal((await post(sample({ occurredAt: Date.now() - 30 * 24 * 60 * 60 * 1000 }))).status, 400);
   assert.equal((await post('{"broken"')).status, 400);
   assert.equal((await post('x'.repeat(70000))).status, 413);
@@ -79,8 +68,7 @@ test('非法类型、超长 payload、超大请求体和跨站来源都被拒绝
 test('事件接口按分钟限流，超限返回 429', async t => {
   const { post } = await fixture(t);
   for (let index = 0; index < 60; index += 1) {
-    const response = await post(sample());
-    assert.equal(response.status, 200, '第 ' + (index + 1) + ' 次');
+    assert.equal((await post(sample())).status, 200, '第 ' + (index + 1) + ' 次');
   }
   assert.equal((await post(sample())).status, 429);
 });
@@ -88,6 +76,5 @@ test('事件接口按分钟限流，超限返回 429', async t => {
 test('统计服务未启动时返回 503，GET 请求返回 405', async t => {
   const { post, base } = await fixture(t, { withEvents: false });
   assert.equal((await post(sample())).status, 503);
-  const get = await fetch(base + '/api/player-events');
-  assert.equal(get.status, 405);
+  assert.equal((await fetch(base + '/api/player-events')).status, 405);
 });

@@ -19,7 +19,7 @@ systemctl is-active bjtu-npc
 
 看到 `active` 后，刷新游戏并给已认识的人物发一条消息。在浏览器开发者工具的「网络」面板中，确认 `POST /api/npc-account/session` 返回 `200`，响应头含 `X-BJTU-NPC-Protocol: 2`。再确认 `POST /api/npc-chat` 返回 `200`，响应包含 `reply`。这样可以确认真实模型调用已接通。密钥只保存在服务器上，前端、部署包和 Git 提交均无需更新。[DeepSeek 密钥管理](https://platform.deepseek.com/api_keys)
 
-同一个文件还可以配置匿名统计的可选变量 `BJTU_EVENT_IP_KEY`；不配置时事件照常记录，只是不保存 IP 哈希。修改任一变量后都要重启 `bjtu-npc`，细节见[匿名行为统计与隐私说明](匿名行为统计与隐私说明.md)。
+同一个文件只保存服务端配置。匿名统计不再读取 IP 或任何密钥，`BJTU_EVENT_IP_KEY` 已停用；修改任一变量后重启 `bjtu-npc`，细节见[匿名行为统计与隐私说明](匿名行为统计与隐私说明.md)。
 
 ## 站点部署与旧入口迁移
 

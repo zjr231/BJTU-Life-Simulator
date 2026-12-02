@@ -84,7 +84,7 @@ function createService({ store, playthroughs, events, apiKey, origin, fetchFn = 
       let body;
       try { body = await readJson(req, 64 * 1024); }
       catch (error) { return send(error.message === '长度' ? 413 : 400, { error: '统计请求大小或格式有误' }); }
-      const result = events.record(body, { ipHash: events.hashIp(client) });
+      const result = events.record(body);
       if (result.error) return send(result.status || 400, { error: result.error });
       return send(200, { ok: true, accepted: result.accepted, duplicates: result.duplicates });
     }
@@ -141,7 +141,7 @@ if (require.main === module) {
   if (command === 'serve') {
     const database = path.join(path.dirname(accountFile), 'playthroughs.sqlite');
     const playthroughs = openPlaythroughs(database);
-    const events = openEvents(database, { ipKey: process.env.BJTU_EVENT_IP_KEY || '' });
+    const events = openEvents(database);
     const server = createService({ store, playthroughs, events, apiKey: process.env.DEEPSEEK_API_KEY, origin: process.env.NPC_ORIGIN, trustProxy: process.env.NPC_TRUST_PROXY === '1' });
     server.listen(Number(process.env.NPC_PORT || 8080), '127.0.0.1', () => console.log('NPC API listening on', server.address().port));
   } else {

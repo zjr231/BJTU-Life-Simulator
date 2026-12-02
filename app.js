@@ -64,9 +64,6 @@ const normalSaves = CampusSave.createSlotService(storage);
 const analytics = typeof CampusAnalytics === 'undefined' ? null : CampusAnalytics.create({
   storage,
   appVersion: (game.RULES && game.RULES.appVersion) || '',
-  clientType: (() => {
-    try { return window.matchMedia('(pointer: coarse)').matches ? 'mobile' : 'desktop'; } catch (_) { return 'unknown'; }
-  })(),
   send: body => fetch('/api/player-events', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', body,
     signal: AbortSignal.timeout(8000)
@@ -2803,25 +2800,8 @@ function lockUi() {
 function trackEvent(type, detail = {}) {
   try { analytics?.track(type, detail); } catch (_) {}
 }
-// One place to derive gameplay events from commands, so the rules engine stays unaware of analytics.
-function trackCommand(operation, result, pendingBefore) {
-  if (!analytics) return;
-  const term = state?.term;
-  const entry = result?.entry || null;
-  if (operation === 'continueGame') trackEvent('term_start', { term });
-  else if (operation === 'submitEventChoice') {
-    trackEvent('event_choice', { term, eventKey: entry?.event || null, payload: { choice: entry?.choice || '' } });
-  } else if (operation === 'beginNpcConversation') {
-    trackEvent('npc_dialogue_start', { term, sceneId: activePlace, eventKey: state?.npcConversation?.npcId || null });
-  } else if (operation === 'endNpcConversation') {
-    trackEvent('npc_dialogue_complete', { term, sceneId: activePlace, eventKey: entry?.conversation?.npcId || null, payload: { choice: entry?.choice || '' } });
-  }
-  const pendingAfter = state?.pendingEvent?.instanceId || null;
-  if (pendingAfter && pendingAfter !== pendingBefore) trackEvent('event_trigger', { term, eventKey: state.pendingEvent.id || null });
-}
 function runCommand(operation, id, expectedRevision, eventInstanceId, investment, extra, positionId) {
   if (!state || uiLocked) return null;
-  const pendingBefore = state.pendingEvent?.instanceId || null;
   const developerBefore = developerTesting ? CampusDeveloperTools.clone(state) : null;
   const options = { ...(extra && typeof extra === 'object' ? extra : { extra }), positionId, commandId: 'ui:' + sessionId + ':' + (++commandSequence), expectedRevision: Number(expectedRevision), eventInstanceId, investment };
   if(['executeAction','completeBasketball','submitEventChoice','resolveNpcProposal','runNpcStory'].includes(operation)){options.npcSupportVersion=1;options.npcCastVersion=2;if(options.companionId)options.characterVersion=2;}
@@ -2844,9 +2824,9 @@ function runCommand(operation, id, expectedRevision, eventInstanceId, investment
   if (['settleInternship', 'submitEventChoice', 'runNpcStory', 'interactWithZhouNing', 'completeBasketball'].includes(operation)) {
     setTimeout(() => maybeQueueNpcReflection('major'), 0);
   }
-  trackCommand(operation, result, pendingBefore);
   return result;
 }
+
 function saveCurrent(automatic = false, slotId = activeSaveSlot) {
   if (!state) return;
   if (slotId === null) {
@@ -2861,7 +2841,7 @@ function saveCurrent(automatic = false, slotId = activeSaveSlot) {
       const kind = automatic && ['finished', 'ended'].includes(state.phase) ? 'ending' : automatic ? 'auto' : 'manual';
       playthroughs.capture(runId, state, kind, slotId, Date.parse(result.savedAt));
     }
-    trackEvent('game_save', { term: state.term, payload: { automatic: !!automatic, slot: slotId } });
+    if (runId) { try { analytics?.trackOnce('save:' + runId, 'game_save'); } catch (_) {} }
     savedRevision = state.revision;
     savedNpcDialogueSummaries = npcSummarySaveStamp();
     savedAt = result.savedAt;
@@ -3362,8 +3342,8 @@ function startGame() {
   try { state = game.createGame({ nickname: checked.value, seed }); } catch (error) { $('#admissionError').textContent = error.message; return; }
   if (!developerTesting) runId = playthroughs?.newId() || null;
   analytics?.setRunId(runId);
-  trackEvent('game_start', { term: state.term });
-  trackEvent('term_start', { term: state.term, payload: { first: true } });
+  analytics?.setNickname(state.nickname);
+  trackEvent('game_start');
   resetNpcSummaryJobs();
   savedRevision = -1;
   savedNpcDialogueSummaries = '';
@@ -3604,7 +3584,7 @@ function submitExamForm(form) {
   $('#examError').textContent = '';
   const result = runCommand('submitExam', answers, state.revision);
   if (!result) return;
-  trackEvent('term_complete', { term: state.term, payload: { grade: state.summary?.grade, passed: !!state.summary?.passed } });
+  if (state.term === 1) trackEvent('term_complete', { term: 1 });
   audio?.play('success');
   if (activeSaveSlot !== null) saveCurrent(true);
   showSummary();
@@ -3966,7 +3946,6 @@ function feedbackSnapshotKind(source) {
 function submitPlayFeedback(source, suggestion) {
   if (!playthroughs || !state || !runId) return Promise.resolve(false);
   const kind = feedbackSnapshotKind(source);
-  trackEvent('feedback_submit', { term: state.term, payload: { source, length: suggestion.length } });
   return Promise.resolve(playthroughs.capture(runId, state, kind, activeSaveSlot, Date.now(), suggestion, source));
 }
 function captureExitSnapshot() {
@@ -3974,7 +3953,6 @@ function captureExitSnapshot() {
   return Promise.resolve(playthroughs.capture(runId, state, 'exit', activeSaveSlot, Date.now()));
 }
 function finishExitGame() {
-  trackEvent('game_exit', { term: state?.term, payload: { via: 'button' } });
   const close = () => {
     const start = $('#startScreen');
     const status = $('#startStatus');
@@ -4069,8 +4047,7 @@ function showResult() {
   const endingKey = (runId || '') + ':' + state.revision + ':' + (state.result?.direction || '');
   if (reportedEndingKey !== endingKey) {
     reportedEndingKey = endingKey;
-    trackEvent('ending_reached', { term: state.term, eventKey: state.result?.direction || null,
-      payload: { average: state.result?.average, kind: state.result?.kind || 'graduation' } });
+    trackEvent('ending_reached');
   }
   const terminal = state.result.kind === 'terminal';
   const economy = game.economyTag(state);
@@ -4120,7 +4097,6 @@ function loadGame(slotId, source = 'primary') {
   state = game.resumeRequiredEvents(result.state);
   if (!developerTesting) runId = result.runId || playthroughs?.legacyId(result.state) || null;
   analytics?.setRunId(runId);
-  trackEvent('game_load', { term: state.term, payload: { slot: slotId, source } });
   activeSaveSlot = slotId;
   actionDrafts.clear();
   pendingActionExtra = null;
@@ -4516,7 +4492,7 @@ $('#dialogButtons').addEventListener('click', (event) => {
   }
   else if (id === 'settle' && dialogMode === 'confirm') {
     if (runCommand('endTerm', null, button.dataset.revision)) {
-      trackEvent('term_complete', { term: state.term, payload: { grade: state.summary?.grade, passed: !!state.summary?.passed } });
+      if (state.term === 1) trackEvent('term_complete', { term: 1 });
       saveCurrent(true);
       showSummary();
     }
@@ -4924,15 +4900,8 @@ document.addEventListener('keydown', (event) => {
 });
 window.addEventListener('online', () => playthroughs?.flush());
 playthroughs?.flush();
-analytics?.installErrors(window, document);
 trackEvent('page_open');
-window.addEventListener('pagehide', () => {
-  trackEvent('game_exit', { term: state?.term, payload: { via: 'pagehide' } });
-  analytics?.pageHide();
-});
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') analytics?.pageHide();
-});
+window.addEventListener('pagehide', () => { analytics?.pageHide(); });
 window.addEventListener('beforeunload', guardUnsavedProgress);
 window.addEventListener('online', () => {
   if (state) for (const npcId of game.npcCast.known(state)) refreshNpcFacts(npcId);

@@ -205,15 +205,17 @@
 
 ## 匿名行为统计
 
-页面以匿名编号记录打开、开局、读写档、学期、事件、NPC 对话、结局、反馈和错误，批量上报到本站 `/api/player-events`，写入与存档同库的 `player_events` 表。不收集姓名、手机号、学号、原始 IP 或浏览器指纹；`ip_hash` 默认留空，只有服务器配置了密钥才按日加盐计算。
+页面只匿名上报五件事：打开页面、开始新游戏、完成第 1 学期、每局首次保存、到达结局。每条事件只有事件编号、匿名玩家编号、会话编号、局编号、类型、时间和版本号，开始新游戏时额外带一个玩家自填的昵称。事件批量发到本站 `/api/player-events`，写入与存档同库的 `player_events` 表。不收集姓名、手机号、学号、IP、设备信息、聊天内容或页面报错。
 
-统计口径固定为：独立玩家按 `anonymous_player_id`，访问次数按 `session_id`，局数按 `run_id`；漏斗为「打开页面 → 开始新游戏 → 完成第 1 学期 → 首次保存 → 到达结局」，留存按首次出现日起算 D1、D7。清除浏览器数据会产生新的匿名编号，因此人数不等于真实人数。事件上报失败不影响游戏。
+统计口径固定为：独立玩家按 `anonymous_player_id`，访问次数按 `session_id`，局数按 `run_id`；漏斗为「打开页面 → 开始新游戏 → 完成第 1 学期 → 首次保存 → 到达结局」，留存按首次出现日起算 D1、D7。清除浏览器数据会产生新的匿名编号，因此人数不等于真实人数。上报失败不影响游戏。
 
 ```powershell
-node scripts/analytics-report.js "$env:USERPROFILE/.bjtu-life-preview/playthroughs.sqlite" .\analysis-output\analytics
+node scripts/usage-report.js "$env:USERPROFILE/.bjtu-life-preview/playthroughs.sqlite" .\usage-output
+.\scripts\fetch-usage-report.ps1 -Server 47.83.147.12 -RemoteUser bjtu-maint
+.\scripts\fetch-feedback.ps1 -Server 47.83.147.12 -RemoteUser bjtu-maint -Show
 ```
 
-完整字段、接口、保留期和回滚步骤见[匿名行为统计与隐私说明](docs/匿名行为统计与隐私说明.md)。
+前两行在本地生成或从服务器取回 `usage-report.md` 等六个汇总文件；第三行单独取回玩家反馈原文与开局昵称，输出 `feedback.md`、`feedback.csv` 和 `players.csv`。两者都不下载数据库或原始事件。完整字段、迁移、保留期和回滚步骤见[匿名行为统计与隐私说明](docs/匿名行为统计与隐私说明.md)，日常用法见[游玩数据与反馈导出](docs/游玩数据与反馈导出.md)。
 
 ## 登录
 
@@ -260,7 +262,7 @@ M4 首次主线集成的 76 项测试、冲突处理和接口对接记录见 [M4
 | developer-tools.js | 隔离式开发者工具：测试存档、属性修改、场景构造、强制事件与毕业路线预览 |
 | developer-panel.js | 开发者测试面板界面：标签页、表单、检查结果与测试存储适配 |
 | playthrough.js | 对局编号、断网补传队列、第二学期反馈提示状态与反馈来源 |
-| analytics.js | 匿名玩家编号、页面会话、事件队列与批量上报、资源与脚本错误捕获 |
+| analytics.js | 匿名玩家编号、页面会话，只上报五类关键事件的队列与批量发送 |
 | app.js | 唯一当前状态、界面、命令、保存协调、反馈入口与日志导出 |
 | index.html / styles.css | 页面、移动布局与原地图交互 |
 | game.test.js / mvp.test.js | 原规则回归和新增集成场景 |
@@ -272,9 +274,12 @@ M4 首次主线集成的 76 项测试、冲突处理和接口对接记录见 [M4
 | save.test.js | M4 并发读档、备份保护、序号、栏位隔离与存储异常回归 |
 | app-save.test.js | 真实界面协调代码的选栏、覆盖确认、自动保存、五阶段恢复与考试草稿、投入档位、作弊确认、第二学期反馈邀请与退出快照回归（模拟 DOM） |
 | playthrough.test.js | 单局编号、断网补传、退出/后续反馈来源、提示状态与全局免打扰回归 |
-| analytics.test.js | 匿名编号持久化、会话编号、批量上报、失败降级、错误捕获与页面隐藏补发回归 |
-| scripts/event-store.test.js | 事件表、字段校验、幂等、IP 按日 HMAC 与保留期清理回归 |
-| scripts/analytics-report.test.js | 独立玩家/访问/局数口径、漏斗、留存、每日汇总与导出读取回归 |
+| analytics.test.js | 匿名编号持久化、五类事件、批量上报、失败降级、同局保存去重与页面隐藏补发回归 |
+| scripts/event-store.test.js | 事件表、五类白名单、`term=1` 约束、幂等与保留期清理回归 |
+| scripts/usage-report.test.js | 五类事件过滤、去重、漏斗、留存、反馈计数与零值报告回归 |
+| scripts/feedback-report.test.js | 反馈排序、昵称关联、CSV 转义与空报告回归 |
+| scripts/migrate-events.test.js | 历史事件收缩、字段清空、重复执行与干跑回归 |
+| scripts/analytics-report.test.js | 管理员原始事件报表回归（默认不再使用） |
 | scripts/player-events-api.test.js | 单条/批量上报、重复编号、非法字段、限流与跨站拒绝回归 |
 | scripts/playthrough-store.test.js | 多来源反馈、自动来源去重、旧库迁移、退出快照与同源写入校验回归 |
 | scripts/playthrough-report.test.js | 按最新快照重放、步级 CSV、学期行动和反馈关联导出回归 |
@@ -287,9 +292,15 @@ M4 首次主线集成的 76 项测试、冲突处理和接口对接记录见 [M4
 | scripts/npc-server.js | NPC 专用 HTTP 接口、模型调用、对局存档/反馈接收与账号管理命令 |
 | scripts/npc-accounts.js / scripts/npc-request.js | SQLite 账号与配额、请求校验和人物提示词 |
 | scripts/playthrough-store.js | 对局快照、多来源反馈、旧反馈迁移与 JSONL 导出 |
-| scripts/event-store.js | 匿名事件表、字段校验、幂等写入、IP 按日 HMAC 与保留期清理 |
-| scripts/analytics-report.js | 匿名玩家、会话、事件、每日汇总、漏斗与留存六份 CSV |
+| scripts/event-store.js | 匿名事件表、五类白名单、`term=1` 约束、幂等写入与保留期清理 |
+| scripts/usage-report.js | 只读生成使用报告：总览、每日、漏斗、留存六个汇总文件 |
+| scripts/feedback-report.js | 只读生成玩家反馈原文：feedback.md、feedback.csv 与开局昵称 |
+| scripts/fetch-feedback.ps1 | 通过 SSH 只下载反馈与昵称，不下载存档 |
+| scripts/migrate-events.js | 把历史细粒度事件收缩为新口径的一次性迁移 |
 | scripts/prune-events.js | 按保留天数删除过期匿名事件的命令行入口 |
+| scripts/fetch-usage-report.ps1 | 通过 SSH 只下载六个汇总文件，并清理服务器临时目录 |
+| scripts/bjtu-usage-report.sh | 服务器端受 sudo 限制的报告生成助手 |
+| scripts/analytics-report.js | 管理员排查用的原始事件报表（默认不再使用） |
 | scripts/playthrough-report.js | 按最新快照重放命令，导出步级行动、学期成绩和反馈关联 CSV |
 | analysis/balance_model.py | 步级/学期回归、退出风险与平衡报告（离线 Python） |
 | scripts/deepseek-relay.js | 旧云函数的停用入口，部署后返回 410 |

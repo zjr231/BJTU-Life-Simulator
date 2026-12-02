@@ -33,7 +33,7 @@ const data = path.join(os.homedir(), '.bjtu-life-preview');
 const database = path.join(data, 'playthroughs.sqlite');
 const store = openAccounts(path.join(data, 'accounts.sqlite'));
 const playthroughs = openPlaythroughs(database);
-const events = openEvents(database, { ipKey: process.env.BJTU_EVENT_IP_KEY || '' });
+const events = openEvents(database);
 const server = createService({ store, playthroughs, events, servePage, apiKey: process.env.DEEPSEEK_API_KEY });
 server.listen(Number(process.env.NPC_PORT || 8765), '127.0.0.1', () => {
   console.log('本机试玩 http://127.0.0.1:' + server.address().port + '/');

@@ -1,5 +1,8 @@
 'use strict';
 
+// Administrator-only raw report. The default, readable report is
+// scripts/usage-report.js; this script still emits per-player ids and the
+// original fine-grained events, so use it only when debugging.
 // Anonymous usage statistics report. Reads player_events from the server
 // database or from an exported directory, and writes six CSV files.
 // Definitions are fixed by docs/匿名行为统计与隐私说明.md:

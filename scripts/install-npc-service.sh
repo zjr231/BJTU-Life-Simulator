@@ -14,7 +14,7 @@ conf=/etc/nginx/sites-available/bjtu-life
 if grep -qxF '# bjtu-https-active' "$conf"; then
   origin=${origin/#http:\/\//https:\/\/}
 fi
-[[ -f "$conf" && -L "$site/current" && -f "$bundle/site/index.html" && -f "$bundle/site/playthrough.js" && -f "$bundle/service/scripts/npc-server.js" && -f "$bundle/service/scripts/playthrough-store.js" && -f "$bundle/service/scripts/event-store.js" ]]
+[[ -f "$conf" && -L "$site/current" && -f "$bundle/site/index.html" && -f "$bundle/site/playthrough.js" && -f "$bundle/service/scripts/npc-server.js" && -f "$bundle/service/scripts/playthrough-store.js" && -f "$bundle/service/scripts/event-store.js" && -f "$bundle/service/scripts/usage-report.js" ]]
 node_bin=$(command -v node) || { echo 'Install Node.js 24 first.' >&2; exit 1; }
 "$node_bin" -e "require('node:sqlite'); if (+process.versions.node.split('.')[0] < 24) process.exit(1)" || { echo 'Install Node.js 24 first.' >&2; exit 1; }
 if ! id -u bjtu-npc >/dev/null 2>&1; then useradd --system --home-dir /var/lib/bjtu-npc --shell /usr/sbin/nologin bjtu-npc; fi
