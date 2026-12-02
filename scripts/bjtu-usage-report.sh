@@ -19,11 +19,9 @@ case "${1:-}" in
     ;;
   '')
     umask 077
-    # Keep only the newest report on disk; earlier runs left their directory behind.
-    for old in /tmp/bjtu-usage.*; do
-      [ -e "$old" ] || continue
-      rm -rf -- "$old"
-    done
+    # Only prune reports older than an hour: deleting fresh ones broke a second
+    # run that was still downloading from the first run's directory.
+    find /tmp -maxdepth 1 -name 'bjtu-usage.*' -type d -mmin +60 -exec rm -rf -- {} + 2>/dev/null || true
     out=$(mktemp -d /tmp/bjtu-usage.XXXXXX)
     "$app/node" "$app/scripts/usage-report.js" "$db" "$out" >/dev/null
     chmod 755 "$out"

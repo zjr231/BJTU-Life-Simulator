@@ -40,7 +40,8 @@ test('没有开局事件或昵称为空时显示为空', () => {
   const rows = buildFeedback({ feedback: [feedback()], events: [] });
   assert.equal(rows[0].nickname, '');
   const players = buildPlayers([start({ nickname: '' }), { event_type: 'game_save', run_id: 'r1' }]);
-  assert.deepEqual(players, []);
+  assert.equal(players.length, 1, '没有昵称的开局也算一条记录');
+  assert.equal(players[0].nickname, '');
 });
 
 test('同一局多次开局只取第一条昵称，玩家列表按时间倒序', () => {
@@ -69,7 +70,22 @@ test('生成三个文件，CSV 能正确转义逗号、引号和换行', () => {
   assert.match(csv, /"带,逗号和""引号""/);
   const markdown = fs.readFileSync(path.join(out, 'feedback.md'), 'utf8');
   assert.match(markdown, /小明/);
-  assert.match(markdown, /最近开局玩家/);
+  assert.match(markdown, /全部开局记录/);
+});
+
+test('开局记录全部列出，不截断，也不漏掉没有昵称的老记录', () => {
+  const events = [];
+  for (let index = 0; index < 40; index += 1) {
+    events.push(start({ run_id: 'run' + index, nickname: index < 10 ? '' : '玩家' + index, occurred_at: T + index * 1000 }));
+  }
+  const players = buildPlayers(events);
+  assert.equal(players.length, 40);
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bjtu-feedback-all-'));
+  const out = writeFeedback([], players, directory);
+  const markdown = fs.readFileSync(path.join(out, 'feedback.md'), 'utf8');
+  assert.match(markdown, /全部开局记录（40 条）/);
+  assert.match(markdown, /未留昵称/);
+  assert.equal((markdown.match(/^\| 2026-/gm) || []).length, 40);
 });
 
 test('空反馈也能生成可读报告', () => {
@@ -77,5 +93,5 @@ test('空反馈也能生成可读报告', () => {
   const out = writeFeedback([], [], directory);
   const markdown = fs.readFileSync(path.join(out, 'feedback.md'), 'utf8');
   assert.match(markdown, /暂无反馈/);
-  assert.match(markdown, /暂无带昵称的开局记录/);
+  assert.match(markdown, /暂无开局记录/);
 });

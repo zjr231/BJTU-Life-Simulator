@@ -298,6 +298,7 @@ M4 首次主线集成的 76 项测试、冲突处理和接口对接记录见 [M4
 | scripts/fetch-feedback.ps1 | 通过 SSH 只下载反馈与昵称，不下载存档 |
 | scripts/migrate-events.js | 把历史细粒度事件收缩为新口径的一次性迁移 |
 | scripts/prune-events.js | 按保留天数删除过期匿名事件的命令行入口 |
+| scripts/rename-test-nicknames.js | 把演示数据里的测试昵称换成指定名单或内置名字 |
 | scripts/fetch-usage-report.ps1 | 通过 SSH 只下载六个汇总文件，并清理服务器临时目录 |
 | scripts/bjtu-usage-report.sh | 服务器端受 sudo 限制的报告生成助手 |
 | scripts/analytics-report.js | 管理员排查用的原始事件报表（默认不再使用） |

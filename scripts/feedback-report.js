@@ -74,13 +74,14 @@ function buildFeedback({ feedback = [], events = [] } = {}) {
 }
 
 function buildPlayers(events = []) {
+  // Every game start, including runs from before nicknames were collected.
   const byRun = new Map();
   for (const event of events) {
-    if (event.event_type !== 'game_start' || !event.nickname || !event.run_id) continue;
+    if (event.event_type !== 'game_start' || !event.run_id) continue;
     if (!byRun.has(event.run_id)) {
       byRun.set(event.run_id, {
         occurred_at: isoTime(event.occurred_at),
-        nickname: event.nickname,
+        nickname: event.nickname || '',
         run_id: event.run_id,
         anonymous_player_id: event.anonymous_player_id || ''
       });
@@ -108,15 +109,15 @@ function renderMarkdown(rows, players, generatedAt) {
       lines.push('');
     }
   }
-  lines.push('## 最近开局玩家');
+  lines.push(`## 全部开局记录（${players.length} 条）`);
   lines.push('');
   if (!players.length) {
-    lines.push('暂无带昵称的开局记录（昵称从 2026-12-02 19:05 之后的新开局开始记录）。');
+    lines.push('暂无开局记录。');
   } else {
     lines.push('| 时间 | 昵称 | 局编号 |');
     lines.push('| --- | --- | --- |');
-    for (const player of players.slice(0, 20)) {
-      lines.push(`| ${player.occurred_at} | ${player.nickname} | ${player.run_id.slice(0, 8)} |`);
+    for (const player of players) {
+      lines.push(`| ${player.occurred_at} | ${player.nickname || '未留昵称'} | ${player.run_id.slice(0, 8)} |`);
     }
   }
   lines.push('');
