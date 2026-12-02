@@ -19,6 +19,8 @@ systemctl is-active bjtu-npc
 
 看到 `active` 后，直接给已认识的人物发一条消息。在浏览器开发者工具的「网络」面板中，确认这次 `POST /api/npc-chat` 返回 `200`，响应包含 `reply`。这样可以确认真实模型调用已接通。密钥只保存在服务器上，前端、部署包和 Git 提交均无需更新。[DeepSeek 密钥管理](https://platform.deepseek.com/api_keys)
 
+同一个文件还可以配置匿名统计的可选变量 `BJTU_EVENT_IP_KEY`；不配置时事件照常记录，只是不保存 IP 哈希。修改任一变量后都要重启 `bjtu-npc`，细节见[匿名行为统计与隐私说明](匿名行为统计与隐私说明.md)。
+
 ## 站点部署与旧入口迁移
 
 当前 ECS 站点可直接使用公网 IPv4 的 HTTPS 地址。安全组需要允许 TCP 443 供玩家访问，并保留 TCP 80 供证书签发、续期和旧链接跳转。游戏页面、聊天和存档请求都应使用 HTTPS。

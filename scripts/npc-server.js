@@ -6,7 +6,9 @@ const { openAccounts, sessionAge } = require('./npc-accounts.js');
 const { validRequest, modelRequest, record } = require('./npc-request.js');
 const agent = require('../character-agent.js');
 const { openPlaythroughs } = require('./playthrough-store.js');
+const { openEvents } = require('./event-store.js');
 const playthroughPath = '/api/playthroughs';
+const eventsPath = '/api/player-events';
 
 const chatPath = '/api/npc-chat';
 const sessionPath = '/api/npc-account/session';
@@ -26,7 +28,7 @@ async function readJson(req, limit = maxBody) {
   catch { throw new Error('JSON'); }
 }
 
-function createService({ store, playthroughs, apiKey, origin, fetchFn = fetch, trustProxy = false, servePage }) {
+function createService({ store, playthroughs, events, apiKey, origin, fetchFn = fetch, trustProxy = false, servePage }) {
   const originUrl = origin && new URL(origin);
   const secure = originUrl?.protocol === 'https:' ? '; Secure' : '';
   function cookie(token) {
@@ -41,6 +43,17 @@ function createService({ store, playthroughs, apiKey, origin, fetchFn = fetch, t
     uploadCounts.set(client, count + 1);
     return true;
   }
+  // Analytics batches are fire-and-forget; keep a separate budget so a noisy
+  // tab cannot starve NPC chat or save uploads.
+  const eventCounts = new Map();
+  let eventWindowEnds = 0;
+  function allowEvents(client) {
+    if (Date.now() >= eventWindowEnds) { eventCounts.clear(); eventWindowEnds = Date.now() + 60000; }
+    const count = eventCounts.get(client) || 0;
+    if (count >= 60) return false;
+    eventCounts.set(client, count + 1);
+    return true;
+  }
   async function handle(req, res) {
     function send(status, data, extra = {}) {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra });
@@ -50,7 +63,7 @@ function createService({ store, playthroughs, apiKey, origin, fetchFn = fetch, t
     const token = (req.headers.cookie || '').split(';').map(part => part.trim()).find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1) || '';
     const url = req.url;
     if (servePage && !url.startsWith('/api/')) return servePage(req, res);
-    if (![chatPath, sessionPath, playthroughPath].includes(url)) return send(404, { error: '未知接口' });
+    if (![chatPath, sessionPath, playthroughPath, eventsPath].includes(url)) return send(404, { error: '未知接口' });
     const readSession = url === sessionPath && req.method === 'GET';
     if (!readSession && req.method !== 'POST') return send(405, { error: '请求方式不正确' });
     if (!originUrl && !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host || '')) return send(403, { error: '请配置游戏站点地址' });
@@ -65,6 +78,16 @@ function createService({ store, playthroughs, apiKey, origin, fetchFn = fetch, t
       catch (error) { return send(error.message === '长度' ? 413 : 400, { error: '存档请求大小或格式有误' }); }
       const result = playthroughs.record(capture);
       return result.error ? reject(result) : send(200, { ok: true });
+    }
+    if (url === eventsPath) {
+      if (!events) return send(503, { error: '统计服务尚未启动' });
+      if (!allowEvents(client)) return send(429, { error: '请稍后重试' });
+      let body;
+      try { body = await readJson(req, 64 * 1024); }
+      catch (error) { return send(error.message === '长度' ? 413 : 400, { error: '统计请求大小或格式有误' }); }
+      const result = events.record(body, { ipHash: events.hashIp(client) });
+      if (result.error) return send(result.status || 400, { error: result.error });
+      return send(200, { ok: true, accepted: result.accepted, duplicates: result.duplicates });
     }
     if (readSession || url === chatPath) {
       const account = store.identify(token);
@@ -107,8 +130,10 @@ if (require.main === module) {
   const store = openAccounts(accountFile);
   const [command = 'serve', id] = process.argv.slice(2);
   if (command === 'serve') {
-    const playthroughs = openPlaythroughs(path.join(path.dirname(accountFile), 'playthroughs.sqlite'));
-    const server = createService({ store, playthroughs, apiKey: process.env.DEEPSEEK_API_KEY, origin: process.env.NPC_ORIGIN, trustProxy: process.env.NPC_TRUST_PROXY === '1' });
+    const database = path.join(path.dirname(accountFile), 'playthroughs.sqlite');
+    const playthroughs = openPlaythroughs(database);
+    const events = openEvents(database, { ipKey: process.env.BJTU_EVENT_IP_KEY || '' });
+    const server = createService({ store, playthroughs, events, apiKey: process.env.DEEPSEEK_API_KEY, origin: process.env.NPC_ORIGIN, trustProxy: process.env.NPC_TRUST_PROXY === '1' });
     server.listen(Number(process.env.NPC_PORT || 8080), '127.0.0.1', () => console.log('NPC API listening on', server.address().port));
   } else {
     try {

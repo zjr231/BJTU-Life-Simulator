@@ -59,6 +59,22 @@ const playthroughs = typeof CampusPlaythrough === 'undefined' ? null : CampusPla
   }
 });
 const normalSaves = CampusSave.createSlotService(storage);
+// Anonymous usage statistics. Every call is optional and failure-tolerant: a
+// missing module, an offline endpoint or a storage denial must not reach gameplay.
+const analytics = typeof CampusAnalytics === 'undefined' ? null : CampusAnalytics.create({
+  storage,
+  appVersion: (game.RULES && game.RULES.appVersion) || '',
+  clientType: (() => {
+    try { return window.matchMedia('(pointer: coarse)').matches ? 'mobile' : 'desktop'; } catch (_) { return 'unknown'; }
+  })(),
+  send: body => fetch('/api/player-events', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', body,
+    signal: AbortSignal.timeout(8000)
+  }),
+  beacon: body => {
+    try { navigator.sendBeacon('/api/player-events', new Blob([body], { type: 'application/json' })); } catch (_) {}
+  }
+});
 let saves = normalSaves;
 let developerPanel = null;
 let developerTesting = false;
@@ -115,6 +131,7 @@ let commandSequence = 0;
 let savedRevision = -1;
 let savedNpcDialogueSummaries = '';
 let savedAt = '';
+let reportedEndingKey = '';
 let saveNotice = '';
 const COACH_KEY = 'bjtu-life:coach:v1';
 const COACH_STEPS = ['start-new', 'map-place', 'action-confirm', 'semester-end'];
@@ -2337,8 +2354,28 @@ function lockUi() {
     else if (!dialog.open || dialogMode === 'event') maybeZhouNingDirector();
   }, 300);
 }
+function trackEvent(type, detail = {}) {
+  try { analytics?.track(type, detail); } catch (_) {}
+}
+// One place to derive gameplay events from commands, so the rules engine stays unaware of analytics.
+function trackCommand(operation, result, pendingBefore) {
+  if (!analytics) return;
+  const term = state?.term;
+  const entry = result?.entry || null;
+  if (operation === 'continueGame') trackEvent('term_start', { term });
+  else if (operation === 'submitEventChoice') {
+    trackEvent('event_choice', { term, eventKey: entry?.event || null, payload: { choice: entry?.choice || '' } });
+  } else if (operation === 'beginNpcConversation') {
+    trackEvent('npc_dialogue_start', { term, sceneId: activePlace, eventKey: state?.npcConversation?.npcId || null });
+  } else if (operation === 'endNpcConversation') {
+    trackEvent('npc_dialogue_complete', { term, sceneId: activePlace, eventKey: entry?.conversation?.npcId || null, payload: { choice: entry?.choice || '' } });
+  }
+  const pendingAfter = state?.pendingEvent?.instanceId || null;
+  if (pendingAfter && pendingAfter !== pendingBefore) trackEvent('event_trigger', { term, eventKey: state.pendingEvent.id || null });
+}
 function runCommand(operation, id, expectedRevision, eventInstanceId, investment, extra, positionId) {
   if (!state || uiLocked) return null;
+  const pendingBefore = state.pendingEvent?.instanceId || null;
   const developerBefore = developerTesting ? CampusDeveloperTools.clone(state) : null;
   const options = { ...(extra && typeof extra === 'object' ? extra : { extra }), positionId, commandId: 'ui:' + sessionId + ':' + (++commandSequence), expectedRevision: Number(expectedRevision), eventInstanceId, investment };
   if(['executeAction','completeBasketball','submitEventChoice','resolveNpcProposal','runNpcStory'].includes(operation)){options.npcSupportVersion=1;options.npcCastVersion=1;if(options.companionId)options.characterVersion=2;}
@@ -2359,6 +2396,7 @@ function runCommand(operation, id, expectedRevision, eventInstanceId, investment
   if (['settleInternship', 'submitEventChoice', 'runNpcStory', 'interactWithZhouNing', 'completeBasketball'].includes(operation)) {
     setTimeout(() => maybeQueueNpcReflection('major'), 0);
   }
+  trackCommand(operation, result, pendingBefore);
   return result;
 }
 function saveCurrent(automatic = false, slotId = activeSaveSlot) {
@@ -2375,6 +2413,7 @@ function saveCurrent(automatic = false, slotId = activeSaveSlot) {
       const kind = automatic && ['finished', 'ended'].includes(state.phase) ? 'ending' : automatic ? 'auto' : 'manual';
       playthroughs.capture(runId, state, kind, slotId, Date.parse(result.savedAt));
     }
+    trackEvent('game_save', { term: state.term, payload: { automatic: !!automatic, slot: slotId } });
     savedRevision = state.revision;
     savedNpcDialogueSummaries = npcSummarySaveStamp();
     savedAt = result.savedAt;
@@ -2800,6 +2839,9 @@ function startGame() {
   const seed = debug ? $('#seedInput').value : (window.crypto?.getRandomValues ? String(window.crypto.getRandomValues(new Uint32Array(1))[0]) : String(Date.now()));
   try { state = game.createGame({ nickname: checked.value, seed }); } catch (error) { $('#admissionError').textContent = error.message; return; }
   if (!developerTesting) runId = playthroughs?.newId() || null;
+  analytics?.setRunId(runId);
+  trackEvent('game_start', { term: state.term });
+  trackEvent('term_start', { term: state.term, payload: { first: true } });
   resetNpcSummaryJobs();
   savedRevision = -1;
   savedNpcDialogueSummaries = '';
@@ -3039,6 +3081,7 @@ function submitExamForm(form) {
   $('#examError').textContent = '';
   const result = runCommand('submitExam', answers, state.revision);
   if (!result) return;
+  trackEvent('term_complete', { term: state.term, payload: { grade: state.summary?.grade, passed: !!state.summary?.passed } });
   audio?.play('success');
   if (activeSaveSlot !== null) saveCurrent(true);
   showSummary();
@@ -3399,6 +3442,7 @@ function feedbackSnapshotKind(source) {
 function submitPlayFeedback(source, suggestion) {
   if (!playthroughs || !state || !runId) return Promise.resolve(false);
   const kind = feedbackSnapshotKind(source);
+  trackEvent('feedback_submit', { term: state.term, payload: { source, length: suggestion.length } });
   return Promise.resolve(playthroughs.capture(runId, state, kind, activeSaveSlot, Date.now(), suggestion, source));
 }
 function captureExitSnapshot() {
@@ -3406,6 +3450,7 @@ function captureExitSnapshot() {
   return Promise.resolve(playthroughs.capture(runId, state, 'exit', activeSaveSlot, Date.now()));
 }
 function finishExitGame() {
+  trackEvent('game_exit', { term: state?.term, payload: { via: 'button' } });
   const close = () => {
     const start = $('#startScreen');
     const status = $('#startStatus');
@@ -3497,6 +3542,12 @@ function skipFeedbackDialog() {
 }
 function showResult() {
   audio?.play('fanfare');
+  const endingKey = (runId || '') + ':' + state.revision + ':' + (state.result?.direction || '');
+  if (reportedEndingKey !== endingKey) {
+    reportedEndingKey = endingKey;
+    trackEvent('ending_reached', { term: state.term, eventKey: state.result?.direction || null,
+      payload: { average: state.result?.average, kind: state.result?.kind || 'graduation' } });
+  }
   const terminal = state.result.kind === 'terminal';
   const economy = game.economyTag(state);
   const intro = '<p>' + (ENDING_TEXT[state.result.direction] || '') + '</p>' + (terminal ? '<p class="dialog-note">触发原因：' + h(state.result.reason) + '</p>' : '') + '<p>平均成绩 <b>' + state.result.average.toFixed(1) + '</b>，达标 <b>' + state.result.passed + '/8</b> 学期。</p>' + (terminal ? '<p>本局在第 <b>' + state.result.term + '</b> 学期结束。</p>' : '') + '<p>毕业时余额 <b>' + state.money + ' 元</b> · 经济状态 <b>' + h(economy.label) + '</b></p>' + '<p>' + h(saveNotice || '可以把这段结局保存下来。') + '</p>' + (terminal ? '' : requirementsMarkup(state.result.requirements)) + growthRecord();
@@ -3536,6 +3587,8 @@ function loadGame(slotId, source = 'primary') {
   closePlace();
   state = game.resumeRequiredEvents(result.state);
   if (!developerTesting) runId = result.runId || playthroughs?.legacyId(result.state) || null;
+  analytics?.setRunId(runId);
+  trackEvent('game_load', { term: state.term, payload: { slot: slotId, source } });
   activeSaveSlot = slotId;
   actionDrafts.clear();
   pendingActionExtra = null;
@@ -3885,7 +3938,13 @@ $('#dialogButtons').addEventListener('click', (event) => {
       showExam();
     }
   }
-  else if (id === 'settle' && dialogMode === 'confirm') { if (runCommand('endTerm', null, button.dataset.revision)) { saveCurrent(true); showSummary(); } }
+  else if (id === 'settle' && dialogMode === 'confirm') {
+    if (runCommand('endTerm', null, button.dataset.revision)) {
+      trackEvent('term_complete', { term: state.term, payload: { grade: state.summary?.grade, passed: !!state.summary?.passed } });
+      saveCurrent(true);
+      showSummary();
+    }
+  }
   else if (id === 'next' && dialogMode === 'summary') { if (runCommand('continueGame', null, button.dataset.revision)) resumePhase(); }
   else if (id === 'budgetConfirm' && dialogMode === 'budget') submitBudget();
   else if (id === 'cheatExam' && dialogMode === 'confirmCheat') { if (runCommand('cheatExam', null, button.dataset.revision)) { saveCurrent(true); showResult(); } }
@@ -4264,6 +4323,15 @@ document.addEventListener('keydown', (event) => {
 });
 window.addEventListener('online', () => playthroughs?.flush());
 playthroughs?.flush();
+analytics?.installErrors(window, document);
+trackEvent('page_open');
+window.addEventListener('pagehide', () => {
+  trackEvent('game_exit', { term: state?.term, payload: { via: 'pagehide' } });
+  analytics?.pageHide();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') analytics?.pageHide();
+});
 window.addEventListener('beforeunload', guardUnsavedProgress);
 if (typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototype.showModal !== 'function') {
   $('.game-shell').innerHTML = '<div class="browser-notice"><h2>请使用较新的浏览器打开</h2><p>本游戏需要支持弹窗等现代网页特性的浏览器。请升级微信或浏览器，或用系统浏览器打开本地址。</p><p class="browser-notice-url">https://zjr231.github.io/BJTU-Life-Simulator/</p></div>';

@@ -14,7 +14,7 @@ conf=/etc/nginx/sites-available/bjtu-life
 if grep -qxF '# bjtu-https-active' "$conf"; then
   origin=${origin/#http:\/\//https:\/\/}
 fi
-[[ -f "$conf" && -L "$site/current" && -f "$bundle/site/index.html" && -f "$bundle/site/playthrough.js" && -f "$bundle/service/scripts/npc-server.js" && -f "$bundle/service/scripts/playthrough-store.js" ]]
+[[ -f "$conf" && -L "$site/current" && -f "$bundle/site/index.html" && -f "$bundle/site/playthrough.js" && -f "$bundle/service/scripts/npc-server.js" && -f "$bundle/service/scripts/playthrough-store.js" && -f "$bundle/service/scripts/event-store.js" ]]
 node_bin=$(command -v node) || { echo 'Install Node.js 24 first.' >&2; exit 1; }
 "$node_bin" -e "require('node:sqlite'); if (+process.versions.node.split('.')[0] < 24) process.exit(1)" || { echo 'Install Node.js 24 first.' >&2; exit 1; }
 if ! id -u bjtu-npc >/dev/null 2>&1; then useradd --system --home-dir /var/lib/bjtu-npc --shell /usr/sbin/nologin bjtu-npc; fi
@@ -108,6 +108,15 @@ if 'location = /api/playthroughs {' not in old:
     }
     '''
     old = old.replace(marker, archive_location + marker)
+if 'location = /api/player-events {' not in old:
+    events_location = '''location = /api/player-events {
+        client_max_body_size 64k;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_pass http://127.0.0.1:8787;
+    }
+    '''
+    old = old.replace(marker, events_location + marker)
 conf.write_text(old)
 PY
 nginx -t
@@ -138,8 +147,9 @@ wait_for_http 'Save service' 400 "${probe[@]}" "$local_api/api/playthroughs"
 const { DatabaseSync } = require('node:sqlite');
 const db = new DatabaseSync(process.argv[2], {readOnly: true});
 db.prepare('SELECT s.run_id, f.suggestion FROM game_saves s JOIN game_feedback_entries f ON s.run_id=f.run_id AND s.snapshot_id=f.snapshot_id LIMIT 0').all();
+db.prepare('SELECT event_id, event_type FROM player_events LIMIT 0').all();
 db.close();
-console.log('Production database ready: game_saves and game_feedback_entries.');
+console.log('Production database ready: game_saves, game_feedback_entries and player_events.');
 JS
 host_port=$("$node_bin" -p "const u=new URL(process.argv[1]); u.hostname+':'+(u.port || (u.protocol==='https:'?'443':'80'))" "$origin")
 proxy=(--resolve "$host_port:127.0.0.1")
@@ -149,6 +159,7 @@ wait_for_http 'Account route' 401 "${proxy[@]}" "$origin/api/npc-account/session
 # Exercise guest session routing without creating an identity or spending model quota.
 wait_for_http 'Guest session route' 400 "${proxy[@]}" --header 'Content-Type: application/json' --data 'null' "$origin/api/npc-account/session"
 wait_for_http 'Save route' 400 "${proxy[@]}" "${probe[@]}" "$origin/api/playthroughs"
+wait_for_http 'Event route' 400 "${proxy[@]}" "${probe[@]}" "$origin/api/player-events"
 ln -sfnT "$web_release" "$site/current"
 trap - ERR
 echo "Installed. Add DEEPSEEK_API_KEY to /etc/bjtu-npc.env and restart bjtu-npc if the key is new."

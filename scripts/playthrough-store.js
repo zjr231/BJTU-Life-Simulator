@@ -96,10 +96,15 @@ function openPlaythroughs(file) {
 function exportPlaythroughs(file, parent) {
   const db = new DatabaseSync(file, { readOnly: true });
   let directory;
+  let selected = tables;
   try {
     db.exec('BEGIN');
+    // Older databases predate the analytics table; export it only when present.
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='player_events'").get()) {
+      selected = [...tables, { table: 'player_events', file: 'player_events' }];
+    }
     directory = fs.mkdtempSync(path.join(parent, 'bjtu-analysis-'));
-    for (const { table, file: name } of tables) {
+    for (const { table, file: name } of selected) {
       const out = fs.openSync(path.join(directory, name + '.jsonl'), 'wx', 0o600);
       try {
         for (const row of db.prepare('SELECT * FROM ' + table + ' ORDER BY received_at,rowid').iterate()) {
@@ -112,7 +117,7 @@ function exportPlaythroughs(file, parent) {
     return directory;
   } catch (error) {
     if (directory) {
-      for (const { file: name } of tables) fs.rmSync(path.join(directory, name + '.jsonl'), { force: true });
+      for (const { file: name } of selected) fs.rmSync(path.join(directory, name + '.jsonl'), { force: true });
       fs.rmdirSync(directory);
     }
     throw error;
