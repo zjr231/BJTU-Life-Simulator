@@ -19,7 +19,9 @@
     const recent = history.slice(-5).reverse();
     const scored = [];
     for (const [id, p] of Object.entries(cast.PROFILES)) {
+      if (id === 'zhouNing' && last.command.operation === 'submitLibraryStudy') continue;
       const person = cast.get(state, id), choices = candidatesByNpc[id] || [];
+      if (person && cast.introductionPending(state, id)) continue;
       let kind = person ? event ? 'cameo' : 'proactive' : 'meet';
       if (!person) {
         if (id === 'zhouNing' || saved.intros >= 2) continue;

@@ -3,8 +3,7 @@ const http = require('node:http');
 const path = require('node:path');
 const os = require('node:os');
 const { openAccounts, sessionAge } = require('./npc-accounts.js');
-const { validRequest, modelRequest, record } = require('./npc-request.js');
-const agent = require('../character-agent.js');
+const { validRequest, modelRequest, validReply, record } = require('./npc-request.js');
 const { openPlaythroughs } = require('./playthrough-store.js');
 const { openEvents } = require('./event-store.js');
 const playthroughPath = '/api/playthroughs';
@@ -12,7 +11,7 @@ const eventsPath = '/api/player-events';
 
 const chatPath = '/api/npc-chat';
 const sessionPath = '/api/npc-account/session';
-const maxBody = 24 * 1024;
+const maxBody = 32 * 1024;
 const cookieName = 'bjtu_npc_session';
 const empty = record({});
 async function readJson(req, limit = maxBody) {
@@ -101,24 +100,34 @@ function createService({ store, playthroughs, events, apiKey, origin, fetchFn = 
       if (!empty(body)) return send(400, { error: '无效的会话请求' });
       const result = store.guestSession(token, client);
       if (result.error) return reject(result);
-      return send(200, { id: result.id }, result.token ? { 'Set-Cookie': cookie(result.token) } : {});
+      return send(200, { id: result.id }, {
+        'X-BJTU-NPC-Protocol': '2',
+        ...(result.token && { 'Set-Cookie': cookie(result.token) })
+      });
     }
     if (!validRequest(body)) return reject(store.invalid(token, '字段'));
     if (!apiKey) return send(503, { error: '在线对话尚未配置' });
     const reserved = store.reserve(token);
     if (reserved.error) return reject(reserved);
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    res.once('close', abort);
     try {
       const upstream = await fetchFn('https://api.deepseek.com/chat/completions', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
-        body: JSON.stringify(modelRequest(body)), signal: AbortSignal.timeout(12000)
+        body: JSON.stringify(modelRequest(body)), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
       });
+      if ([401, 402, 403, 429].includes(upstream.status)) return send(503, { error: '在线模型暂时不可用' });
       if (!upstream.ok) throw new Error('upstream');
-      const reply = (await upstream.json()).choices?.[0]?.message?.content;
-      const valid = typeof reply === 'string' && (body.kind === 'reflection' ? reply.length <= 2400 && agent.parseReflection(reply)
-        : body.kind === 'summary' ? reply.trim() && reply.length <= 180 : agent.parse(reply, body.context.candidates.map(id => ({ id })), body.npcId));
-      if (!valid) throw new Error('reply');
+      const choice = (await upstream.json()).choices?.[0];
+      const reply = choice?.message?.content;
+      if ((choice?.finish_reason && choice.finish_reason !== 'stop') || !validReply(body, reply)) return send(502, { error: '回复格式有误', code: 'invalid-reply' });
       return send(200, { reply });
-    } catch { return send(502, { error: '在线人物暂时无法回复' }); }
+    } catch {
+      if (!controller.signal.aborted) return send(502, { error: '在线人物暂时无法回复' });
+    } finally {
+      res.removeListener('close', abort);
+    }
   }
   return http.createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (req, res) => {
     handle(req, res).catch(() => { if (!res.headersSent) res.writeHead(500, { 'Cache-Control': 'no-store' }); res.end(); });

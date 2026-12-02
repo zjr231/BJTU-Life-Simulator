@@ -30,6 +30,13 @@ function actionName(command, entry) {
   if (operation === 'executeAction') return command.id || 'unknown';
   if (operation === 'submitEventChoice') return 'event:' + (entry?.event || command.event || 'unknown') + ':' + (command.id || '');
   if (operation === 'completeBasketball') return 'basketball';
+  if (operation === 'submitLibraryStudy') return 'selfStudy';
+  if (operation === 'finishLibraryStudy') return 'selfStudy:review:' + (command.id || '');
+  if (operation === 'meetZhouNingAtLibrary') return 'npc:zhouNing:meet';
+  if (operation === 'beginNpcConversation' || operation === 'endNpcConversation') {
+    return 'npc:' + (command.data?.npcId || entry?.conversation?.npcId || '')
+      + (operation === 'beginNpcConversation' ? ':begin' : ':' + (command.data?.choice || 'end'));
+  }
   if (operation === 'purchaseGrowth') return 'growth:' + (command.id || '');
   if (operation === 'interactWithAnimal') return 'animal:' + (command.data?.species || '');
   if (operation === 'interactWithZhouNing') return 'npc:zhouNing:' + (command.id || '');
@@ -60,7 +67,7 @@ function stepRow(runId, index, command, entry, before, after, ok = true, error =
     event: entry?.event ?? '',
     choice: entry?.choice ?? '',
     outcome: entry?.investment?.outcome ?? entry?.outcome ?? '',
-    companion_id: command?.companionId ?? '',
+    companion_id: command?.companionId ?? (command?.operation === 'submitLibraryStudy' ? command.data?.companionId : undefined) ?? '',
     exam_score: number(entry?.examScore ?? after?.summary?.examScore),
     term_grade: number(after?.summary?.grade),
     budget_total: number(after?.economy?.grants?.at(-1)?.livingCost),

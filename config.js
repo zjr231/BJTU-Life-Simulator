@@ -1,6 +1,22 @@
 (function (root) {
   'use strict';
-  const RULES = { version: 3, appVersion: '0.9.1', saveFormatVersion: 1, terms: 8, time: 12, energy: 80, maxEnergy: 100, maxAttribute: 100, maxPreparation: 100, initialMoney: 1000, initialSocial: 20, initialFitness: 50, initialMood: 70, livingCost: 300, termLivingCost: 4800, lowMood: 30, fitnessThreshold: 60 };
+  const RULES = { version: 3, appVersion: '0.9.2', saveFormatVersion: 1, terms: 8, time: 12, energy: 80, maxEnergy: 100, maxAttribute: 100, maxPreparation: 100, initialMoney: 1000, initialSocial: 20, initialFitness: 50, initialMood: 70, livingCost: 300, termLivingCost: 4800, lowMood: 30, fitnessThreshold: 60 };
+  const LIBRARY_STUDY = {
+    limit: 2, legacyLimit: 3, time: 2, energy: 12, fitnessCost: 3, basePreparation: 30,
+    meanFactor: 2 / 3, randomWeight: 0.65, answerBonuses: [0, 0.03, 0.06, 0.12], encounterChance: 0.3,
+    introduction: '你也在做这门课的题？我刚才正好也看了这道。我叫周宁，一起看看吧。',
+    reunion: '又碰见你了。刚才那道题我也看了一眼，我们顺着解析捋一遍吧。',
+    meeting: {
+      narration: '阅览室靠窗还剩一个空位，旁边有个同学正低头看书。',
+      ask: '请问，这个座位有人吗？',
+      reply: '没人，你坐吧。要充电的话，用桌子下面那个插座，靠窗的好像坏了。',
+      introduction: '我叫周宁。',
+      memory: '第一次自习时，玩家问你旁边的座位有没有人。你把书往里收了收，提醒玩家哪个插座能用，随后交换了名字。'
+    },
+    askForHelp: '周宁，你方便帮我看下这道题吗？',
+    firstReview: '可以。上回坐我旁边的是你吧？能把题给我看看吗？嗯……我们先从这一步说起。',
+    laterReview: '又见面了。你说想看这一题？行，我们一起捋一遍吧。'
+  };
   // initialMoney/livingCost are retained only for the current term of legacy saves.
   const FAMILIES = [
     { id: 'tight', label: '预算较紧', termAllowance: 5200, weight: 20, description: '家里的收支安排得比较紧凑。父母提前为你留好了这一学期的生活费，日常吃住能够安心，额外花销需要多做些计划。临行前，家里人叮嘱你照顾好身体，有困难记得说。' },
@@ -10,7 +26,7 @@
   ];
   // Optional purchases belong to a few actions, not the general event system.
   const ACTION_EXTRAS = {
-    materials: { id: 'materials', title: '配套学习资料', actions: ['study', 'selfStudy'], price: 80, limit: 2, bonuses: { preparation: 2 }, description: '为这次课程学习或自习买一份配套练习与讲义，帮助整理刚学过的内容。' },
+    materials: { id: 'materials', title: '配套学习资料', actions: ['study', 'selfStudy'], price: 80, limit: 2, bonuses: { preparation: 2 }, description: '为课程学习买一份配套练习与讲义，帮助整理刚学过的内容。' },
     snacks: { id: 'snacks', title: '零食分享', actions: ['chat'], price: 40, limit: 1, bonuses: { social: 1, mood: 2 }, description: '室友交流时买点零食一起分享，让这次聊天更轻松。' }
   };
   // 校园养成单品：一次性购买、本局持续。effects 只做正向追加加成，
@@ -67,12 +83,12 @@
     },
     studyTools: {
       id: 'studyTools', icon: 'tools', dimension: 'learning', category: '学习与实践', title: '基础工具', price: 200,
-      description: '整理好笔记本、文具和常用工具，让每次自主学习都有清楚的起点。', benefit: '购买后，每学期前两次自学各额外增加 1 点学习进度',
+      description: '整理好笔记本、文具和常用工具，为个人作品留下练习和记录。', benefit: '是个人作品计划的前置条件',
       effects: [{ kind: 'action', actions: ['selfStudy'], bonuses: { preparation: 1 }, perTerm: 2 }]
     },
     laptop: {
       id: 'laptop', icon: 'laptop', dimension: 'learning', category: '学习与设备', title: '高性能笔记本', price: 2500,
-      description: '一台能同时跑代码、查资料和剪片的电脑。图书馆闭馆后，它让宿舍也能变成临时工作台。', benefit: '课程学习、自主学习、项目投入与个人作品展示额外 +1 学习进度',
+      description: '一台能同时跑代码、查资料和剪片的电脑。图书馆闭馆后，它让宿舍也能变成临时工作台。', benefit: '课程学习、项目投入与个人作品展示额外 +1 学习进度',
       prereq: { minTerm: 2 },
       effects: [{ kind: 'action', actions: ['study', 'selfStudy', 'projectWork', 'showPortfolio'], bonuses: { preparation: 1 } }]
     },
@@ -127,7 +143,7 @@
   const TERM_NAMES = ['大一上', '大一下', '大二上', '大二下', '大三上', '大三下', '大四上', '大四下'];
   // Majors follow BJTU's public programme names; term order and course load stay game-simplified.
   const BACKGROUNDS = [
-    { id: 'information', college: '信息类学院', majors: ['计算机科学与技术', '通信工程', '软件工程', '人工智能'], legacyMajors: ['软件方向', '通信方向'], bonus: '对着屏幕自学更顺手：自主学习少消耗 3 点精力。', action: 'selfStudy', energyDiscount: 3 },
+    { id: 'information', college: '信息类学院', majors: ['计算机科学与技术', '通信工程', '软件工程', '人工智能'], legacyMajors: ['软件方向', '通信方向'], bonus: '对着屏幕自学更顺手。图书馆答题使用固定精力成本。', action: 'selfStudy', energyDiscount: 3 },
     { id: 'engineering', college: '工程类学院', majors: ['土木工程', '交通运输', '机械工程', '电气工程及其自动化'], legacyMajors: ['交通工程方向', '土木工程方向'], bonus: '图纸和方案上手快：项目投入额外增加 5 点学习进度。', action: 'projectWork', preparationBonus: 5 },
     { id: 'management', college: '经管类学院', majors: ['经济学', '金融学', '会计学', '工商管理'], legacyMajors: ['经营管理方向', '经济分析方向'], bonus: '组局张罗是日常：社团投入额外增加 2 点社交。', action: 'clubWork', socialBonus: 2 }
   ];
@@ -245,7 +261,8 @@
     tutoring: { place: 'think', title: '课程补习', description: '约了学长把卡住的章节讲透。两个小时，白板擦了又写。', time: 2, energy: 10, fitnessCost: 2, money: 100, preparation: 25, limit: 2 },
     scholarship: { place: 'think', title: '奖学金评定', description: '把成绩单、获奖证明和申请材料交到教务处。窗口前排着几个人，桌上摞着厚厚的表格。', time: 1, energy: 0, fitnessCost: 0, money: 0, income: 0, incomeByAverage: [{ min: 90, income: 800 }, { min: 80, income: 400 }], minAverage: 80, limit: 1, hint: '按已结算平均成绩发放；80 分以上可评，90 分以上更高。每学期一次。' },
     contestPrize: { place: 'think', title: '竞赛奖金登记', description: '把获奖证书和银行卡号递进窗口。工作人员核对完名单，让你在表上签字。', time: 0, energy: 0, fitnessCost: 0, money: 0, income: 600, requiresExperience: 'contest', requiresExperienceTitle: '学科竞赛', oncePerRun: true, hint: '完成学科竞赛后领取，本局一次。' },
-    selfStudy: { place: 'library', title: '自主学习', description: '图书馆靠窗的位子，耳机一戴，按自己的节奏过一遍。', time: 2, energy: 12, fitnessCost: 3, money: 0, preparation: 20, limit: 3 },
+    // Earlier executeAction records still use these investment settings during replay.
+    selfStudy: { place: 'library', title: '自主学习', description: '图书馆靠窗的位子，耳机一戴，按自己的节奏过一遍。', time: 2, energy: 12, fitnessCost: 3, money: 0, preparation: 20, limit: LIBRARY_STUDY.limit },
     furtherStudy: { place: 'library', title: '深造准备', description: '目标院校的招生简章打印出来，一张张贴进计划本，用荧光笔标好时间线。', time: 1, energy: 8, fitnessCost: 2, money: 0, furtherStudy: 20, minTerm: 5, limit: 2 },
     researchAssistant: { place: 'library', title: '助研工作', description: '帮课题组整理文献、清理数据，再把结果贴进共享文档。老师看完，给你留了下一次的任务。', time: 2, energy: 12, fitnessCost: 3, money: 0, income: 300, furtherStudy: 5, minTerm: 5, minAverage: 75, minPreparation: 60, limit: 2, hint: '需要已结算平均成绩 75、学习进度 60；每学期最多两次。' },
     work: { place: 'gate', title: '校内勤工助学', description: '在值班室坐一个下午。来人办事就登记，没人就翻书。做完这一轮任务，约定好的报酬当场到账。', time: 2, energy: 20, fitnessCost: 4, money: 0, income: 200, social: 2, mood: -5, limit: 3 },
@@ -894,7 +911,7 @@
     memorial129: { actions: ['show'], season: 'autumn', minElapsed: 8 }
   };
   // 在线对话由本站游戏服务验证账号并统一计费。
-  const AI_CHAT = { relay: '/api/npc-chat', timeoutMs: 15000, agentMemory: true };
+  const AI_CHAT = { relay: '/api/npc-chat', timeoutMs: 15000, maxAttempts: 3, agentMemory: true };
   // 旧版路人聊天的身份和结算规则，用于校验存档与重放历史操作。
   const NPC_CHAT = {
     energyPerMessage: 1,
@@ -980,6 +997,7 @@
     othersNote: '另有：{list}，共 {count} 项校园经历。'
   };
   const api = { RULES, BASKETBALL, FAMILIES, ACTION_EXTRAS, GROWTH_NODES, GROWTH_DIMENSIONS, BUDGET_DIMENSIONS, DEFAULT_BUDGET, BUDGET_CONFIG_VERSION, FITNESS_TIERS, TERM_NAMES, BACKGROUNDS, PLACES, ACTIONS, ACTION_INVESTMENTS, EVENTS, EVENT_INVESTMENTS, LEGACY_INVESTMENTS, ENDINGS, TERMINAL_ENDINGS, RANDOM_POOL, CAMPUS_SCHEDULE, RANDOM_CONTEXTS, AI_CHAT, NPC_CHAT, ADVISORIES, RESUME, COMPANIES, POSITIONS };
+  api.LIBRARY_STUDY = LIBRARY_STUDY;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CampusConfig = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
