@@ -81,8 +81,14 @@ test('南门分流入口与实习事件链指示器', () => {
   ui.evaluate('state = { ...state, term: 3 }; openPlace("gate")');
   const hub = ui.element('#actionList').innerHTML;
   assert.match(hub, /data-gate-section="partTime"/);
+  assert.match(hub, /data-gate-section="volunteer"/);
   assert.match(hub, /data-gate-section="internship"/);
   assert.doesNotMatch(hub, /action-card/);
+  ui.click('#actionList', { gateSection: 'volunteer' });
+  assert.match(ui.element('#actionList').innerHTML, /海洋馆志愿/);
+  assert.match(ui.element('#actionList').innerHTML, /第一次报名/);
+  ui.click('#backButton');
+  assert.match(ui.element('#actionList').innerHTML, /data-gate-section="volunteer"/);
   // 兼职赚钱：只有勤工助学；顶部按钮变为“返回南门”，点击后回到两个入口
   ui.click('#actionList', { gateSection: 'partTime' });
   assert.match(ui.element('#actionList').innerHTML, /校内勤工助学/);
@@ -113,6 +119,26 @@ test('南门分流入口与实习事件链指示器', () => {
   const done = ui.element('#actionList').innerHTML;
   assert.match(done, /已完成/);
   assert.match(done, /已办理/);
+});
+
+test('南门志愿初见选择后直接进入余知微聊天', () => {
+  const ui = app();
+  ui.start();
+  ui.evaluate('dialog.close(); activePlace = "gate"; gateSection = "volunteer"; renderActions()');
+  ui.click('#actionList', { action: 'aquariumVolunteer', revision: String(ui.evaluate('state.revision')) });
+  ui.flush();
+  assert.equal(ui.evaluate('state.pendingEvent.id'), 'aquariumVolunteerMeet');
+  assert.equal(ui.evaluate('game.EVENTS.aquariumVolunteerMeet.choices.length'), 1);
+  ui.click('#dialogBody', {
+    eventChoice: 'join',
+    revision: String(ui.evaluate('state.revision')),
+    instance: ui.evaluate('state.pendingEvent.instanceId')
+  });
+  ui.flush();
+  assert.equal(ui.evaluate('state.npcConversation?.npcId'), 'yuZhiwei');
+  assert.match(ui.element('#dialogBody').innerHTML, /第一次来海洋馆这边吧/);
+  assert.match(ui.element('#dialogBody').innerHTML, /yu-zhiwei-puffer\/neutral\.webp/);
+  assert.match(ui.element('#dialogBody').innerHTML, /id="zhouChatForm"/);
 });
 
 test('校园卡赔偿余额不足时归还入口可用，界面明确说明待还金额', () => {
@@ -752,10 +778,12 @@ test('地图与关系面板先进入地点，固定人物只在八个允许地�
     ui.evaluate('openPlace(' + JSON.stringify(place) + ')');
     const contacts = ui.element('#actionList').innerHTML;
     for (const id of Object.keys(game.npcCast.PROFILES)) {
-      assert.equal(contacts.includes('data-character-open="' + id + '"'), !excluded.includes(place), place + ':' + id);
+      const profile = game.npcCast.profile(id);
+      const visible = !excluded.includes(place) && (!profile.contactPlaces || profile.contactPlaces.includes(place));
+      assert.equal(contacts.includes('data-character-open="' + id + '"'), visible, place + ':' + id);
       ui.click('#actionList', { characterOpen: id });
-      assert.equal(ui.evaluate('dialog.open'), !excluded.includes(place), place);
-      if (!excluded.includes(place)) {
+      assert.equal(ui.evaluate('dialog.open'), visible, place);
+      if (visible) {
         assert.equal(ui.evaluate('activeNpcId'), id);
         assert.match(ui.element('#dialogBody').innerHTML, new RegExp(title + ' · 与'));
         ui.click('#dialogBody', { vnUi: 'close' });
@@ -816,7 +844,7 @@ test('林夏从对话界面收到当前地点、学期与连续话题', async ()
     const requests = [];
     ui.window.chatFetch = async (_, { body }) => {
       requests.push(JSON.parse(body).messages);
-      return { ok: true, json: async () => ({ reply: JSON.stringify({ say: replies[requests.length - 1], intent: 'none' }) }) };
+      return { ok: true, json: async () => ({ reply: JSON.stringify({ basis: [['talk']], say: replies[requests.length - 1], intent: 'none' }) }) };
     };
     ui.evaluate('fetch = window.chatFetch; state = game.npcCast.meet({ ...state, term: 5 }, "linXia"); openPlace("library"); showCharacter("linXia")');
     for (const line of playerLines) {
@@ -831,7 +859,7 @@ test('林夏从对话界面收到当前地点、学期与连续话题', async ()
       for (const content of game.npcCast.profile('linXia').persona.personality) {
         assert.ok(rows.some(row => row.role === 'system' && row.content.startsWith(content)));
       }
-      assert.match(prompt, /只输出一个 JSON 对象，按顺序写齐 farewell、emotion、say、intent/);
+      assert.match(prompt, /只输出一个 JSON 对象，按顺序写齐 basis、farewell、emotion、say、intent/);
       assert.doesNotMatch(prompt, /八点半|林夏自己的往事/);
       assert.deepEqual(rows.at(-1), { role: 'user', content: playerLines[i] });
     });
@@ -969,7 +997,7 @@ test('林夏初遇归还耳机盒后回到地图，再次主动搭话才进入�
   ui.window.meetingFetch = async (_, { body }) => {
     const say = lines[requests.length][1];
     requests.push(JSON.parse(body).messages);
-    return { ok: true, json: async () => ({ reply: JSON.stringify({ say, intent: 'none' }) }) };
+    return { ok: true, json: async () => ({ reply: JSON.stringify({ basis: [['talk']], say, intent: 'none' }) }) };
   };
   ui.evaluate('fetch = window.meetingFetch');
   for (const [line] of lines) {
@@ -1019,7 +1047,7 @@ test('林夏在操场聊天按回复的主情绪和强度切换黑色运动服�
     [undefined, 'neutral']
   ]) {
     ui.window.portraitReply = async () => ({ ok: true, json: async () => ({
-      reply: JSON.stringify({ emotion, say: '我知道了。', intent: 'none' })
+      reply: JSON.stringify({ basis: [['talk']], emotion, say: '我知道了。', intent: 'none' })
     }) });
     ui.evaluate('fetch = window.portraitReply');
     const previous = portrait();
@@ -1052,7 +1080,7 @@ test('林夏在不同地点发起对话时切换到对应地点的服装', () =>
   }
 });
 
-test('林夏续聊可读取紧贴台词的情绪数组，失败时保留草稿并只在重试成功后记录一轮', async () => {
+test('林夏续聊的旧式情绪数组触发一次格式纠正，失败时保留草稿', async () => {
   const ui = app();
   ui.start();
   ui.evaluate("state = game.npcCast.meet(state, 'linXia'); openPlace('track'); showCharacter('linXia')");
@@ -1063,15 +1091,43 @@ test('林夏续聊可读取紧贴台词的情绪数组，失败时保留草稿�
     ui.window.chatFetch = async () => ({ ok: true, json: async () => ({ reply }) });
     ui.evaluate('fetch = window.chatFetch');
   };
-  respond('[["疑惑",1],["不自在",1]]' + say);
+  const emotion = [['疑惑', 1], ['不自在', 1]];
+  const oldSay = '我还得想想。';
+  const corrections = [];
+  const beforeRevision = ui.evaluate('state.revision');
+  ui.window.chatFetch = async (_, { body }) => {
+    const rows = JSON.parse(body).messages;
+    const correction = rows.some(row => row.role === 'system' && row.content.includes('上一次回复缺少 basis'));
+    corrections.push(correction);
+    return { ok: true, json: async () => ({
+      reply: correction ? JSON.stringify({ basis: [['talk']], say, emotion, intent: 'none' }) : JSON.stringify(emotion) + oldSay
+    }) };
+  };
+  ui.evaluate('fetch = window.chatFetch');
   await send(line);
   ui.flush();
+  assert.deepEqual(corrections, [false, true]);
+  assert.equal(ui.evaluate('state.revision'), beforeRevision + 1);
   const last = ui.evaluate('state.history.at(-1).dialogue');
   assert.equal(last.say, say);
   assert.equal(last.source, 'online');
   assert.deepEqual(last.emotion, [['疑惑', 1], ['不自在', 1]]);
   assert.match(ui.element('#dialogBody').innerHTML, /confused-mild\.webp/);
+  assert.ok(ui.element('#dialogBody').innerHTML.includes(say));
+  assert.ok(!ui.element('#dialogBody').innerHTML.includes(oldSay));
   const revision = ui.evaluate('state.revision');
+  const truncatedBodies = [];
+  ui.window.chatFetch = async (_, { body }) => {
+    truncatedBodies.push(body);
+    return { ok: true, json: async () => ({ reply: '[["疑惑",1]' }) };
+  };
+  ui.evaluate('fetch = window.chatFetch');
+  await send(line);
+  ui.flush();
+  assert.equal(truncatedBodies.length, 3);
+  assert.ok(truncatedBodies.every(body => body === truncatedBodies[0] && !body.includes('上一次回复缺少 basis')));
+  assert.equal(ui.evaluate('state.revision'), revision);
+  assert.equal(ui.evaluate('zhouChatDraft'), line);
   for (const [text, reply] of [[line, '{'], ['傻傻的你', ''], ['有bug', null]]) {
     if (reply === null) ui.evaluate("fetch = async () => { throw new Error('offline') }");
     else respond(reply);
@@ -1082,7 +1138,7 @@ test('林夏续聊可读取紧贴台词的情绪数组，失败时保留草稿�
     assert.match(ui.element('#dialogBody').innerHTML, /可以再发一次/);
     assert.doesNotMatch(ui.element('#dialogBody').innerHTML, /嗨，又碰见了/);
   }
-  respond('{"say":"你是说我刚才那句接错了吗？","intent":"none"}');
+  respond('{"basis":[["talk"]],"say":"你是说我刚才那句接错了吗？","intent":"none"}');
   await send(ui.evaluate('zhouChatDraft'));
   ui.flush();
   assert.equal(ui.evaluate('state.revision'), revision + 1);
@@ -1116,7 +1172,7 @@ test('林夏聊到具体歌曲时保留前文，失败后可重发而不会收�
     const rows = JSON.parse(body).messages;
     assert.match(rows.at(-2).content, /富士山下/);
     assert.equal(rows.at(-1).content, followUp);
-    return { ok: true, json: async () => ({ reply: JSON.stringify({ say: continued, intent: 'none' }) }) };
+    return { ok: true, json: async () => ({ reply: JSON.stringify({ basis: [['talk']], say: continued, intent: 'none' }) }) };
   };
   ui.evaluate('fetch = window.songFetch');
   await send(ui.evaluate('zhouChatDraft'));
@@ -1140,7 +1196,7 @@ test('聊天在第三次请求取得回复，三次使用同一份歌曲前文�
     requests.push(options.body);
     if (requests.length === 1) throw Error('offline');
     if (requests.length === 2) return { ok: true, json: async () => ({ reply: '{' }) };
-    return { ok: true, json: async () => ({ reply: '{"emotion":[["开心",2]],"say":"这首我也常听。","intent":"none"}' }) };
+    return { ok: true, json: async () => ({ reply: '{"basis":[["talk"]],"emotion":[["开心",2]],"say":"这首我也常听。","intent":"none"}' }) };
   };
   ui.evaluate('fetch = window.songFetch');
   await ui.evaluate("sendZhouChat('我最喜欢的就是这首，哈哈')");
@@ -1179,7 +1235,7 @@ test('林夏聊天框和后续请求只取台词，旧记录在读取时同样�
   ui.window.dialogueFetch = async (_, { body }) => {
     const say = lines[requests.length][1];
     requests.push(JSON.parse(body).messages);
-    return { ok: true, json: async () => ({ reply: tagged(say) }) };
+    return { ok: true, json: async () => ({ reply: JSON.stringify({ basis: [['talk']], say, intent: 'none' }) }) };
   };
   ui.evaluate('fetch = window.dialogueFetch');
   for (const [text, say] of lines) {
@@ -1342,7 +1398,8 @@ test('对话绑定地点，礼貌道别可拒绝或确认，换地点后模型�
     const rows = JSON.parse(body).messages;
     if (rows[0].content.startsWith('归档同一场')) return { ok: true, json: async () => ({ reply: '[]' }) };
     requests.push(rows);
-    return { ok: true, json: async () => ({ reply: JSON.stringify(reply) }) };
+    const payload = reply.farewell ? reply : { basis: [['talk']], ...reply };
+    return { ok: true, json: async () => ({ reply: JSON.stringify(payload) }) };
   };
   ui.evaluate('fetch = window.roundFetch');
   const first = ui.evaluate('state.npcConversation');
@@ -1383,7 +1440,8 @@ test('对话绑定地点，礼貌道别可拒绝或确认，换地点后模型�
   assert.doesNotMatch(request, /我们在图书馆|我们在哪儿/);
   ui.flush();
   ui.click('#dialogBody', { vnUi: 'history' });
-  assert.match(ui.element('#dialogBody').innerHTML, /现在在图书馆/);
+  assert.match(ui.element('#dialogBody').innerHTML, /第 1 次见面 · 图书馆/);
+  assert.match(ui.element('#dialogBody').innerHTML, /我们在图书馆/);
   ui.click('#dialogBody', { vnUi: 'close' });
   assert.match(ui.element('#dialogBody').innerHTML, /相识度扣 2 点/);
   ui.click('#dialogButtons', { dialogAction: 'resume' });
@@ -1447,11 +1505,34 @@ test('连续四次空白见面后，林夏仍能从存档认出玩家并回答�
     const prompt = rows[0].content;
     if (prompt.startsWith('归档同一场')) return { ok: false };
     if (prompt.startsWith('提炼同一轮')) return { ok: true, json: async () => ({ reply: '玩家叫林辉，可以叫小辉。' }) };
-    if (prompt.startsWith('为中文NPC检索')) { selectorCalls++; return { ok: true, json: async () => ({ reply: '{"use":[]}' }) }; }
+    if (prompt.startsWith('先按玩家原句')) {
+      selectorCalls++;
+      // 相认问题无对应来源返回 missing；自我介绍原话唯一匹配时授权编号。
+      const introNumber = rows.find(row => /^s\d+ /.test(row.content) && row.content.includes('我叫林辉'))?.content.split(' ')[0];
+      const reply = introNumber
+        ? JSON.stringify({ status: 'matched', groups: [{ base: [introNumber], updates: [] }], quoteId: introNumber })
+        : '{"status":"missing","groups":[],"quoteId":null}';
+      return { ok: true, json: async () => ({ reply }) };
+    }
     requests.push(rows);
-    const chatReply = rows.some(row => row.content.includes('玩家资料'))
-      ? '{"say":"记得，林辉。你让我叫你小辉。","intent":"none"}'
-      : '{"say":"一时没想起来。","intent":"none"}';
+    const playerLine = rows.at(-1).content;
+    const evidenceRow = rows.some(row => row.content.startsWith('回忆证据'));
+    const identity = rows.map(row => row.content).join('\n').match(/\[(c\d+) identity\]/)?.[1];
+    let chatReply = '{"basis":[["talk"]],"say":"一时没想起来。","intent":"none"}';
+    if (playerLine.includes('你不记得我了吗')) {
+      chatReply = evidenceRow
+        ? '{"say":"记得，我们之前在操场见过。","intent":"none"}'
+        : JSON.stringify({ kind: 'memory_lookup', subject: '玩家', topic: 'experience', query: '玩家问是否之前和林夏见过面', verbatim: false });
+    } else if (playerLine.includes('把我自我介绍那句原话说一遍')) {
+      // 逐字握手：回答模型采用证据给出的可引用编号，由游戏从本地原文生成台词。
+      const number = evidenceRow ? rows.map(row => row.content).join('\n').match(/可引用 (s\d+)/)?.[1] : null;
+      chatReply = evidenceRow
+        ? JSON.stringify({ say: '好，我念一下。', intent: 'none', ...(number ? { quoteId: number } : {}) })
+        : JSON.stringify({ kind: 'memory_lookup', subject: '玩家', topic: 'identity', query: '玩家自我介绍的原话', verbatim: true });
+    } else if (rows.some(row => row.content.includes('玩家资料'))) {
+      const nameBasis = /记得我叫什么|我叫什么名字/.test(playerLine) && identity ? [['identity', identity]] : [['talk']];
+      chatReply = JSON.stringify({ basis: nameBasis, say: '记得，林辉。你让我叫你小辉。', intent: 'none' });
+    }
     return { ok: true, json: async () => ({ reply: chatReply }) };
   };
   ui.evaluate('fetch = window.recognitionFetch');
@@ -1476,8 +1557,12 @@ test('连续四次空白见面后，林夏仍能从存档认出玩家并回答�
   await send('你好，林夏');
   assert.ok(requests.at(-1).some(row => /你已经认识玩家/.test(row.content)));
   await send('你不记得我了吗，我们之前见过的');
+  // 模型对这类旧事问题主动发起检索；操场初遇的耳机盒详情已随场景资料发送（同一事实只算一次），
+  // 挑选无对应来源时按查空收尾，由模型按资料作答。
+  const recognitionAsk = requests.at(-1);
+  assert.ok(recognitionAsk.some(row => /回忆证据/.test(row.content)), '检索请求带证据行收尾');
+  assert.ok(recognitionAsk.some(row => row.content.includes('耳机盒')), '初遇详情仍随场景资料可见');
   assert.equal(ui.evaluate('state.history.at(-1).dialogue.say'), '记得，我们之前在操场见过。');
-  assert.ok(requests.at(-1).some(row => /回忆证据.*耳机盒/s.test(row.content)));
   await send('你还记得我叫什么嘛');
   const nameAsk = requests.at(-1);
   const selectorsBefore = selectorCalls;
@@ -1502,7 +1587,7 @@ test('29 相识度不出现活动按钮，聊天回复婉拒时不生成邀请',
   ui.window.lowInviteFetch = async (_, { body }) => {
     const rows = JSON.parse(body).messages;
     if (rows[0].content.startsWith('归档同一场') || rows[0].content.startsWith('提炼同一轮')) return { ok: false };
-    return { ok: true, json: async () => ({ reply: JSON.stringify({ emotion: [['开心', 2], ['期待', 1]], say: '行啊，跑两圈。我慢热，先跟着你配速。', intent: 'none' }) }) };
+    return { ok: true, json: async () => ({ reply: JSON.stringify({ basis: [['talk']], emotion: [['开心', 2], ['期待', 1]], say: '行啊，跑两圈。我慢热，先跟着你配速。', intent: 'none' }) }) };
   };
   ui.evaluate('fetch = window.lowInviteFetch');
   await ui.evaluate("sendZhouChat('我们现在一起跑两圈')");
@@ -1522,18 +1607,26 @@ test('30–79 相识度由模型决定邀请，确认后只结算一次并回到
     openPlace('track'); showCharacter('linXia')`);
   ui.flush();
   assert.doesNotMatch(ui.element('#dialogBody').innerHTML, /一起安排活动/);
+  const corrections = [];
   ui.window.inviteFetch = async (_, { body }) => {
     const rows = JSON.parse(body).messages;
     if (rows[0].content.startsWith('归档同一场') || rows[0].content.startsWith('提炼同一轮')) return { ok: false };
-    return { ok: true, json: async () => ({ reply: JSON.stringify({ emotion: [['开心', 1]], say: '好啊，一起去跑两圈。', intent: 'exercise' }) }) };
+    const correction = rows.some(row => row.role === 'system' && row.content.includes('上一次回复缺少 basis'));
+    corrections.push(correction);
+    const say = '好啊，一起去跑两圈。';
+    return { ok: true, json: async () => ({
+      reply: correction ? JSON.stringify({ basis: [['talk']], emotion: [['开心', 1]], say, intent: 'none' }) : say
+    }) };
   };
   ui.evaluate('fetch = window.inviteFetch');
   const round = ui.evaluate('state.npcConversation.id');
   await ui.evaluate("sendZhouChat('我们现在一起跑步吧')");
   ui.flush();
+  assert.deepEqual(corrections, [false, true]);
   assert.equal(ui.evaluate('state.npcConversation.id'), round);
   assert.equal(ui.evaluate("game.characterAgent.read(state, 'linXia').proposal.id"), 'exercise');
   assert.match(ui.element('#dialogBody').innerHTML, /要和林夏一起锻炼吗？/);
+  assert.equal((ui.element('#dialogBody').innerHTML.match(/要和林夏一起锻炼吗？/g) || []).length, 1);
   const before = ui.evaluate('state');
   const revision = ui.evaluate('state.revision');
   ui.click('#dialogBody', { vnUi: 'acceptProposal', proposalRevision: String(ui.evaluate("game.characterAgent.read(state, 'linXia').proposal.createdRevision")) });
@@ -1595,7 +1688,7 @@ test('边界结算的聊天提示只显示实际增减', async () => {
     ui.window.boundaryFetch = async (_, { body }) => {
       const rows = JSON.parse(body).messages;
       if (rows[0].content.startsWith('归档同一场') || rows[0].content.startsWith('提炼同一轮')) return { ok: false };
-      return { ok: true, json: async () => ({ reply: JSON.stringify({ emotion, say: '我知道了。', intent: 'none' }) }) };
+      return { ok: true, json: async () => ({ reply: JSON.stringify({ basis: [['talk']], emotion, say: '我知道了。', intent: 'none' }) }) };
     };
     ui.evaluate('fetch = window.boundaryFetch');
     await ui.evaluate("sendZhouChat('我们聊一句吧。')");
@@ -1676,7 +1769,7 @@ test('聊天界面里的检索请求不会显示为台词，最终回复只记�
   ui.window.lookupFetch = async (_, { body }) => {
     const rows = JSON.parse(body).messages;
     const prompt = rows[0].content;
-    if (prompt.startsWith('归档同一场') || prompt.startsWith('提炼同一轮') || prompt.startsWith('为中文NPC检索')) return { ok: false };
+    if (prompt.startsWith('归档同一场') || prompt.startsWith('提炼同一轮') || prompt.startsWith('先按玩家原句')) return { ok: false };
     chatCalls++;
     const reply = chatCalls === 1
       ? JSON.stringify({ kind: 'memory_lookup', subject: '玩家', topic: 'agreement', query: '那件事后来怎样', verbatim: false })
@@ -1692,6 +1785,123 @@ test('聊天界面里的检索请求不会显示为台词，最终回复只记�
   assert.equal(ui.evaluate('state.history.at(-1).dialogue.say'), '这件事我记不清了。');
   assert.doesNotMatch(ui.element('#dialogBody').innerHTML, /memory_lookup/);
   assert.match(ui.element('#dialogBody').innerHTML, /这件事我记不清了/);
+});
+
+test('前缀说明加检索对象既不会显示为台词，也不会写入历史', async () => {
+  const ui = app();
+  ui.start();
+  ui.evaluate("state = game.npcCast.meet(state, 'linXia'); openPlace('track'); showCharacter('linXia')");
+  ui.flush();
+  ui.window.prefixFetch = async (_, { body }) => {
+    const rows = JSON.parse(body).messages;
+    const prompt = rows[0].content;
+    if (prompt.startsWith('归档同一场') || prompt.startsWith('提炼同一轮') || prompt.startsWith('先按玩家原句')) return { ok: false };
+    return { ok: true, json: async () => ({ reply: '我先翻翻我们之前说过的话。\n' + JSON.stringify({
+      kind: 'memory_lookup', subject: '玩家', topic: 'agreement', query: '上回那件事后来怎样', verbatim: false
+    }) }) };
+  };
+  ui.evaluate('fetch = window.prefixFetch');
+  const before = ui.evaluate('state.history.length');
+  await ui.evaluate("sendZhouChat('上回那件事呢？')");
+  ui.flush();
+  assert.equal(ui.evaluate('state.history.length'), before, '没有合法台词时不写历史');
+  const body = ui.element('#dialogBody').innerHTML;
+  assert.doesNotMatch(body, /memory_lookup/, '协议字段不外显');
+  assert.doesNotMatch(body, /我先翻翻我们之前说过的话/, '夹带协议的说明不当作台词');
+});
+
+test('聊天输入框：普通闲聊连续纯文本只纠正一次，保留草稿不结算', async () => {
+  const ui = app();
+  ui.start();
+  ui.evaluate("state = game.npcCast.meet(state, 'linXia'); openPlace('track'); showCharacter('linXia')");
+  ui.flush();
+  let firstRoundCalls = 0;
+  ui.window.plainFetch = async (_, { body }) => {
+    const rows = JSON.parse(body).messages;
+    const prompt = rows[0].content;
+    if (prompt.startsWith('归档同一场') || prompt.startsWith('提炼同一轮') || prompt.startsWith('先按玩家原句')) return { ok: false };
+    if (rows.some(row => row.role === 'system' && row.content.includes('【首轮判断】'))) {
+      firstRoundCalls++;
+      return { ok: true, json: async () => ({ reply: '嗯，是挺好的。' }) };
+    }
+    return { ok: false };
+  };
+  ui.evaluate('fetch = window.plainFetch');
+  const beforeHistory = ui.evaluate('state.history.length');
+  const beforeFamiliarity = ui.evaluate("game.npcCast.get(state, 'linXia').familiarity");
+  await ui.evaluate("sendZhouChat('今天天气不错？')");
+  ui.flush();
+  assert.equal(firstRoundCalls, 2, '连续纯文本应只纠正一次');
+  assert.equal(ui.evaluate('state.history.length'), beforeHistory, '不写历史');
+  assert.equal(ui.evaluate("game.npcCast.get(state, 'linXia').familiarity"), beforeFamiliarity, '不结算相识度');
+  assert.match(ui.element('#dialogBody').innerHTML, /value="今天天气不错？"/, '保留草稿');
+  assert.match(ui.element('#dialogBody').innerHTML, /暂时无法连接在线对话，可以再发一次。/);
+  assert.doesNotMatch(ui.element('#dialogBody').innerHTML, /嗯，是挺好的/);
+});
+
+test('聊天输入框：分项作答只显示一条完整台词并只结算一次', async t => {
+  const ui = app();
+  ui.start();
+  ui.evaluate(
+    "state = game.npcCast.meet(state, 'zhouNing');"
+    + "state = game.npcCast.set(state, 'zhouNing', { ...game.npcCast.get(state, 'zhouNing'), familiarity: 55 });"
+    + "state = game.beginNpcConversation(state, { npcId: 'zhouNing', place: 'library' }, { npcCastVersion: 2 }).state;"
+    + "state = game.recordNpcDialogue(state, { npcId: 'zhouNing', kind: 'chat', place: 'library', conversationId: state.npcConversation.id,"
+    + " text: '我下次给你带一把蓝伞。', say: '行，那我等着。', intent: 'none', source: 'online', emotion: '无明显波动' },"
+    + " { npcCastVersion: 2, npcEmotionVersion: 1 }).state;"
+    + "state = game.endNpcConversation(state, { conversationId: state.npcConversation.id, choice: 'leave' }, { npcCastVersion: 2 }).state;"
+    + "openPlace('track'); showCharacter('zhouNing')"
+  );
+  ui.flush();
+  assert.equal(ui.evaluate('state.npcConversation?.npcId'), 'zhouNing');
+  assert.equal(ui.evaluate('state.npcConversation?.place'), 'track');
+  const numberIn = (rows, needle) => {
+    const row = rows.find(item => /^s\d+ /.test(item.content) && item.content.includes(needle));
+    return row ? row.content.match(/^(s\d+)/)[1] : null;
+  };
+  const finals = [];
+  ui.window.asksFetch = async (_, { body }) => {
+    const rows = JSON.parse(body).messages;
+    const prompt = rows[0].content;
+    if (prompt.startsWith('归档同一场') || prompt.startsWith('提炼同一轮')) return { ok: false };
+    if (rows.some(row => row.role === 'system' && row.content.includes('【首轮判断】'))) {
+      return { ok: true, json: async () => ({ reply: JSON.stringify({ kind: 'memory_lookup', asks: [
+        { k: 'place', q: '上次和玩家在哪儿见面' },
+        { k: 'fact', q: '玩家上次答应下次带什么' }
+      ] }) }) };
+    }
+    if (rows.some(row => row.role === 'system' && row.content.startsWith('先按玩家原句'))) {
+      return { ok: true, json: async () => ({ reply: JSON.stringify({ v: [
+        { i: 1, s: 'ok', b: [numberIn(rows, '地点：图书馆')] },
+        { i: 2, s: 'ok', b: [numberIn(rows, '蓝伞')] }
+      ] }) }) };
+    }
+    const reply = JSON.stringify({
+      farewell: 'none', emotion: [['开心', 1]], intent: 'none',
+      parts: ['上次在图书馆见面。', '你说下次给我带一把蓝伞。']
+    });
+    finals.push(reply);
+    return { ok: true, json: async () => ({ reply }) };
+  };
+  ui.evaluate('fetch = window.asksFetch');
+  const beforeHistory = ui.evaluate('state.history.length');
+  const beforeFamiliarity = ui.evaluate("game.npcCast.get(state, 'zhouNing').familiarity");
+  await ui.evaluate("sendZhouChat('上次在哪见面、我说要带什么？')");
+  ui.flush();
+  const afterHistory = ui.evaluate('state.history.length');
+  const afterFamiliarity = ui.evaluate("game.npcCast.get(state, 'zhouNing').familiarity");
+  const say = ui.evaluate('state.history.at(-1).dialogue.say');
+  assert.equal(afterHistory, beforeHistory + 1, '最终回答只新增一条问答');
+  assert.equal(say, '上次在图书馆见面。你说下次给我带一把蓝伞。');
+  assert.match(ui.element('#dialogBody').innerHTML, /上次在图书馆见面。你说下次给我带一把蓝伞。/);
+  assert.doesNotMatch(ui.element('#dialogBody').innerHTML, /parts|@s\d|memory_lookup|askParts/);
+  assert.ok(afterFamiliarity > beforeFamiliarity, '只按一次情绪结算相识度');
+  assert.equal(ui.evaluate("state.history.filter(entry => entry.dialogue?.text === '上次在哪见面、我说要带什么？').length"), 1);
+  assert.equal(finals.length, 1, '最终回答只提交一次');
+  t.diagnostic('最终模型原始回复: ' + finals[0]);
+  t.diagnostic('玩家可见台词: ' + say);
+  t.diagnostic('历史新增条数: ' + (afterHistory - beforeHistory));
+  t.diagnostic('相识度: ' + beforeFamiliarity + ' → ' + afterFamiliarity);
 });
 
 test('玩家明确道别后，林夏的告别用词和字段不会挡住确认按钮', async () => {
@@ -1744,7 +1954,7 @@ test('NPC 因冒犯结束见面，换地点无法绕过，耗时行动后可重�
   ui.evaluate("openPlace('library'); showCharacter('zhouNing')");
   ui.flush();
   ui.evaluate(`fetch = async () => ({
-    ok: true, json: async () => ({ reply: '{"say":"到这里吧。","intent":"none","farewell":"offense"}' })
+    ok: true, json: async () => ({ reply: '{"basis":[["talk"]],"say":"到这里吧。","intent":"none","farewell":"offense"}' })
   })`);
   await ui.evaluate("sendZhouChat('你给我闭嘴。')");
   ui.flush();
@@ -1777,7 +1987,7 @@ test('结束时提取见面摘要，失败可读档补做，地点与旧话题�
       pending.push(rows);
       return summaryAvailable ? { ok: true, json: async () => ({ reply: '玩家曾说最喜欢陈奕迅的《富士山下》。' }) } : { ok: false };
     }
-    return { ok: true, json: async () => ({ reply: '{"say":"我也听过《富士山下》。","intent":"none"}' }) };
+    return { ok: true, json: async () => ({ reply: '{"basis":[["talk"]],"say":"我也听过《富士山下》。","intent":"none"}' }) };
   };
   ui.evaluate('fetch = window.memoryFetch');
   const id = ui.evaluate('state.npcConversation.id');
@@ -1805,11 +2015,53 @@ test('结束时提取见面摘要，失败可读档补做，地点与旧话题�
   assert.ok(store.save(ui.evaluate('state'), 2).ok);
   ui.evaluate("openPlace('think'); showCharacter('zhouNing')");
   const current = ui.evaluate('state');
-  const request = text => game.characterAgent.messages(current, text, [], null, 'zhouNing', 'think').map(row => row.content).join('\n');
-  assert.match(request('那现在呢'), /当前地点：思源楼/);
-  assert.doesNotMatch(request('那现在呢'), /在图书馆见面|富士山下/);
-  assert.match(request('上回我们在哪儿见的？'), /上次见面地点：图书馆/);
-  assert.match(request('你还记得我喜欢哪首歌吗？'), /聊天摘要：玩家曾说最喜欢陈奕迅的《富士山下》/);
+  const sayFor = text => JSON.stringify({ say: '（按证据回答）' + text, intent: 'none' });
+  // 当前地点在首轮资料里，单次直答。
+  const nowCalls = [];
+  await game.characterAgent.request({
+    state: current, npcId: 'zhouNing', text: '那现在呢', candidates: game.npcCandidates(current, 'zhouNing'),
+    relay: '/test', fetchFn: async (_, { body }) => {
+      const rows = JSON.parse(body).messages;
+      nowCalls.push(rows);
+      const scene = rows.map(row => row.content).join('\n').match(/\[(c\d+) scene\]/)?.[1];
+      return { ok: true, json: async () => ({ reply: JSON.stringify({ basis: [['now', scene]], say: '现在在思源楼。', intent: 'none' }) }) };
+    }
+  });
+  assert.equal(nowCalls.length, 1);
+  assert.match(nowCalls[0].map(row => row.content).join('\n'), /当前地点：思源楼/);
+  assert.doesNotMatch(nowCalls[0].map(row => row.content).join('\n'), /富士山下/);
+  // 上回见面地点与旧话题由模型主动检索。
+  const askWithLookup = async text => {
+    const calls = [];
+    const decision = await game.characterAgent.request({
+      state: current, npcId: 'zhouNing', text, candidates: game.npcCandidates(current, 'zhouNing'),
+      relay: '/test', fetchFn: async (_, { body }) => {
+        const rows = JSON.parse(body).messages;
+        calls.push(rows);
+        if (rows[0].content.startsWith('先按玩家原句')) {
+          // 事项挑选把候选归入一组，地点查询没有候选直接跳过。
+          const numbers = rows.filter(row => /^s\d+ /.test(row.content)).map(row => row.content.split(' ')[0]);
+          return { ok: true, json: async () => ({ reply: JSON.stringify({ status: 'matched',
+            groups: numbers.length ? [{ base: numbers, updates: [] }] : [], quoteId: null }) }) };
+        }
+        if (rows.some(row => row.content.startsWith('回忆证据'))) {
+          return { ok: true, json: async () => ({ reply: sayFor(text) }) };
+        }
+        return { ok: true, json: async () => ({ reply: JSON.stringify({ kind: 'memory_lookup', subject: '玩家', topic: '不确定', query: text, verbatim: false }) }) };
+      }
+    });
+    return { decision, calls };
+  };
+  const placeAsk = await askWithLookup('上回我们在哪儿见的？');
+  assert.equal(placeAsk.decision.say, '（按证据回答）上回我们在哪儿见的？');
+  const placeEvidence = placeAsk.calls.find(rows => rows.some(row => row.content.startsWith('回忆证据')));
+  assert.ok(placeEvidence, '地点问题应有检索证据');
+  assert.match(placeEvidence.map(row => row.content).join('\n'), /上次见面地点：图书馆/);
+  const songAsk = await askWithLookup('你还记得我喜欢哪首歌吗？');
+  const songEvidence = songAsk.calls.find(rows => rows.some(row => row.content.startsWith('回忆证据')));
+  assert.ok(songEvidence, '旧话题应有检索证据');
+  // 挑选后发送的是原话来源本身，未选中的摘要不再随行。
+  assert.match(songEvidence.map(row => row.content).join('\n'), /玩家原话：我最喜欢陈奕迅的《富士山下》/);
   ui.click('#dialogBody', { vnUi: 'history' });
   assert.match(ui.element('#dialogBody').innerHTML, /第 1 次见面 · 图书馆.*我最喜欢陈奕迅/);
   assert.equal(pending.length, 2);
@@ -1830,7 +2082,7 @@ test('道别归档事实，读档补做，切档丢弃旧请求并兼容无轮�
     if (!rows[0].content.startsWith('归档同一场')) {
       const reply = rows[0].content.startsWith('提炼同一轮') ? '谈到了音乐。'
         : rows.at(-1).content === '我先走了，再见。' ? '{"say":"回头见。","intent":"none","farewell":"suggest"}'
-        : '{"say":"我记得了。","intent":"none"}';
+        : '{"basis":[["talk"]],"say":"我记得了。","intent":"none"}';
       return { ok: true, json: async () => ({ reply }) };
     }
     requests++;
@@ -2006,7 +2258,7 @@ function queueTermReflections(ui) {
   ui.click('#endTermButton');
   ui.click('#dialogButtons', { dialogAction: 'settle', revision: String(ui.evaluate('state.revision')) });
   assert.equal(ui.evaluate('dialogMode'), 'summary');
-  assert.equal(replies.size, 3);
+  assert.equal(replies.size, 4);
   const pending = ui.evaluate('new Map([...npcReflectionJobs].map(([id, job]) => [id, job.promise]))');
   return async (npcId, text) => {
     const name = game.npcCast.profile(npcId).name;
@@ -2028,11 +2280,13 @@ test('学期末三位人物的反思乱序返回，进入下学期后也都能�
   const nextTermState = ui.evaluate('state');
   await reply('zhouNing', '一起准备课程展示');
   await reply('chenTeacher', '一起复盘项目方案');
+  await reply('yuZhiwei', '一起带完海洋馆的志愿队伍');
 
   const memories = nextTermState.npcAgentMemory.byNpc;
   assert.equal(memories.linXia.lastReflection?.text, '一起练习接力');
   assert.equal(memories.zhouNing.lastReflection?.text, '一起准备课程展示');
   assert.equal(memories.chenTeacher.lastReflection?.text, '一起复盘项目方案');
+  assert.equal(memories.yuZhiwei.lastReflection?.text, '一起带完海洋馆的志愿队伍');
   assert.equal(ui.evaluate('state'), nextTermState);
   assert.ok(Object.values(memories).every(memory => memory.lastReflection.term === 1));
   assert.equal(game.characterAgent.validAgentMemory(nextTermState), true);

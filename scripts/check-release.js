@@ -6,9 +6,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { CATS, appearance, catArchive, catPosePreview } = require('../animals.js');
+const { PROFILES } = require('../npc-cast.js');
 const root = path.resolve(__dirname, '..');
 const scripts = ['config.js', 'courses.js', 'rng.js', 'relationships.js', 'npc-cast.js', 'npc-support.js', 'character-agent.js', 'npc-director.js', 'npc-game.js', 'character-scene.js', 'state-validation.js', 'game.js', 'save.js', 'audio.js', 'sms.js', 'animals.js', 'season.js', 'vendor/planck.min.js', 'basketball.js', 'developer-tools.js', 'developer-panel.js', 'app.js'];
-const files = new Set(['index.html', 'styles.css', '.nojekyll', 'vendor/planck.LICENSE.txt', 'assets/characters/zhou-ning-casual-v1.png', 'assets/characters/chen-teacher-casual-v1.png', 'assets/scenes/campus-afternoon-v1.png', ...scripts]);
+const files = new Set(['index.html', 'styles.css', '.nojekyll', 'vendor/planck.LICENSE.txt', 'assets/scenes/campus-afternoon-v1.png', ...scripts]);
 
 function localReference(reference, from) {
   if (!reference || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(reference)) return;
@@ -20,12 +21,19 @@ function localReference(reference, from) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.length && (args.length !== 2 || args[0] !== '--url')) throw new Error('用法：node scripts/check-release.js [--url https://站点/项目/]');
+  const listOnly = args.length === 1 && args[0] === '--files';
+  if (args.length && !listOnly && (args.length !== 2 || args[0] !== '--url')) throw new Error('用法：node scripts/check-release.js [--files | --url https://站点/项目/]');
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
   for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) localReference(match[1], 'index.html');
   for (const match of css.matchAll(/url\(\s*["']?([^\s"')]+)["']?\s*\)/g)) localReference(match[1], 'styles.css');
   for (const { atlas } of [...Object.values(CATS), appearance('goose')]) localReference(atlas, 'index.html');
+  for (const profile of Object.values(PROFILES)) {
+    localReference(profile.portrait, 'index.html');
+    for (const portrait of Object.values(profile.portraitsByPlace || {})) {
+      localReference(portrait, 'index.html');
+    }
+  }
   const campusPortraits = 'assets/characters/lin-xia-campus/';
   files.add('assets/characters/lin-xia-black-sport-happy-2-v2.webp');
   files.add(campusPortraits + 'neutral.webp');
@@ -59,6 +67,10 @@ async function main() {
     }
     if (!fs.statSync(directory).isFile()) throw new Error('资源不是文件：' + file);
     if (file.endsWith('.js')) new vm.Script(fs.readFileSync(directory, 'utf8'), { filename: file });
+  }
+  if (listOnly) {
+    console.log([...files].sort().join('\n'));
+    return;
   }
   console.log('本地发布检查通过：' + files.size + ' 个文件，资源路径、大小写和脚本语法/顺序正确。');
   if (args.length) {

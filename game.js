@@ -524,6 +524,10 @@
       next = { ...next, relationships: { ...relationships.read(next), introSeen: true } };
       enqueue('zhouNingMeet');
     }
+    if (isAction && triggerAction === 'aquariumVolunteer' && !npcCast.get(next, 'yuZhiwei') && !did('aquariumVolunteerMeet')) enqueue('aquariumVolunteerMeet');
+    const yuZhiwei = npcCast.get(next, 'yuZhiwei');
+    if (isAction && yuZhiwei && yuZhiwei.familiarity >= 100 && !yuZhiwei.romance) enqueue('yuZhiweiConfession');
+    if (isAction && yuZhiwei?.romance?.status === 'dating' && !did('yuZhiweiDate')) enqueue('yuZhiweiDate');
     if (next.mood < RULES.lowMood) enqueue('roommateCare');
     for (const [id, chain] of Object.entries(next.chains)) {
       if (triggerAction === 'apply' + id[0].toUpperCase() + id.slice(1)) enqueue(id + 'Offer');
@@ -672,7 +676,8 @@
     if (action.kind === 'apply' && id === 'applyInternship') next.chains = { ...next.chains, internship: { ...next.chains.internship, positionId: options.positionId } };
     next = attachEvents(next, id, relationshipVersion === 1 && options.npcCastVersion !== 2);
     const cardDebtPaid = Math.min(state.cardDebt || 0, action.income || 0);
-    return commit(state, next, { operation: 'executeAction', id, ...(multi ? { npcCastVersion: options.npcCastVersion } : {}), ...(supportVersion ? { npcSupportVersion: supportVersion } : {}), ...(relationshipVersion ? { relationshipVersion } : {}), ...(companion ? { companionId: companion, ...(characterVersion ? { characterVersion } : {}) } : {}), ...(investment ? { investment: investment.amount } : {}), ...(extra ? { extra: extra.id } : {}), ...(id === 'applyInternship' && options.positionId ? { positionId: options.positionId } : {}) }, { action: id, title: multi && companion ? '与' + npcCast.profile(companion).name + action.title : companion ? characterVersion === 2 ? '与周宁' + action.title : '与周宁共同自习' : action.title, changes, ...(relationship ? { relationship } : {}), ...(support ? { support } : {}), ...(Object.values(growthBonuses).some(value => value > 0) ? { growthBonuses } : {}), ...(extraRecord ? { extra: extraRecord } : {}), ...(cardDebtPaid ? { cardDebtPaid } : {}), fitnessCost: action.fitnessCost || 0, ...(investment ? { investment } : {}), ...(id === 'applyInternship' && options.positionId ? { position: { id: options.positionId, title: POSITIONS[options.positionId].title } } : {}) }, command.commandId);
+    const actionTitle = id === 'aquariumVolunteer' ? (npcCast.get(state, 'yuZhiwei') ? '常规志愿' : '海洋馆志愿') : action.title;
+    return commit(state, next, { operation: 'executeAction', id, ...(multi ? { npcCastVersion: options.npcCastVersion } : {}), ...(supportVersion ? { npcSupportVersion: supportVersion } : {}), ...(relationshipVersion ? { relationshipVersion } : {}), ...(companion ? { companionId: companion, ...(characterVersion ? { characterVersion } : {}) } : {}), ...(investment ? { investment: investment.amount } : {}), ...(extra ? { extra: extra.id } : {}), ...(id === 'applyInternship' && options.positionId ? { positionId: options.positionId } : {}) }, { action: id, title: multi && companion ? '与' + npcCast.profile(companion).name + actionTitle : companion ? characterVersion === 2 ? '与周宁' + actionTitle : '与周宁共同自习' : actionTitle, changes, ...(relationship ? { relationship } : {}), ...(support ? { support } : {}), ...(Object.values(growthBonuses).some(value => value > 0) ? { growthBonuses } : {}), ...(extraRecord ? { extra: extraRecord } : {}), ...(cardDebtPaid ? { cardDebtPaid } : {}), fitnessCost: action.fitnessCost || 0, ...(investment ? { investment } : {}), ...(id === 'applyInternship' && options.positionId ? { position: { id: options.positionId, title: POSITIONS[options.positionId].title } } : {}) }, command.commandId);
   }
   function completeBasketball(state, hits, options = {}) {
     const command = commandCheck(state, options, 'basketball');
@@ -866,6 +871,31 @@
     if (pending.id === 'zhouNingMeet') {
       next.relationships = relationships.meet(state, choiceId === 'discuss');
       entry.relationship = { characterId: 'zhouNing', kind: 'meet', gained: next.relationships.zhouNing.familiarity, familiarity: next.relationships.zhouNing.familiarity, description: '你与周宁建立了联系。以后可以从人物关系网找他一起学习。' };
+    } else if (pending.id === 'aquariumVolunteerMeet') {
+      const met = npcCast.meet(state, 'yuZhiwei', { familiarity: 14 });
+      next.relationships = met.relationships;
+      entry.relationship = { characterId: 'yuZhiwei', kind: 'meet', gained: 14, familiarity: 14, description: '你与余知微建立了联系。以后可以在南门、活动中心或图书馆找她。' };
+    } else if (pending.id === 'yuZhiweiConfession' && choiceId === 'accept') {
+      const person = npcCast.get(next, 'yuZhiwei');
+      if (person) {
+        next.relationships = npcCast.set(next, 'yuZhiwei', {
+          ...person,
+          romance: { status: 'dating', initiator: 'npc', sinceTerm: state.term },
+          memories: [...new Set([...person.memories, 'romance_yuZhiwei'])]
+        }).relationships;
+        entry.relationship = { characterId: 'yuZhiwei', kind: 'romance', gained: 0, familiarity: person.familiarity, description: '你接受了余知微的告白，你们开始交往。' };
+      }
+    } else if (pending.id === 'yuZhiweiConfession' && choiceId === 'decline') {
+      const person = npcCast.get(next, 'yuZhiwei');
+      if (person) {
+        const familiarity = Math.max(0, person.familiarity - 20);
+        next.relationships = npcCast.set(next, 'yuZhiwei', {
+          ...person,
+          familiarity,
+          memories: [...new Set([...person.memories, 'yuZhiweiDeclined'])]
+        }).relationships;
+        entry.relationship = { characterId: 'yuZhiwei', kind: 'romance', gained: familiarity - person.familiarity, familiarity, description: '你把话说清楚，和余知微先做朋友。她需要一点时间，相识度下降了。' };
+      }
     } else if (pending.id === 'zhouNingPresentation' && choiceId !== 'later') {
       const relation = relationships.read(state);
       const before = relation.zhouNing;
@@ -1638,6 +1668,7 @@
       handlers.recordNpcDialogue = () => api.recordNpcDialogue(state, command.data, { ...args, replayHistoricalCandidates: true });
       const storyOptions = { ...args, replayLegacyStory: command.data?.storyVersion === undefined };
       handlers.resolveNpcProposal = () => api.resolveNpcProposal(state, command.data, storyOptions);
+      handlers.confessNpc = () => api.confessNpc(state, command.data, args);
       handlers.runNpcStory = () => api.runNpcStory(state, command.data, storyOptions);
       handlers.attachNpcToEvent = () => api.attachNpcToEvent(state, command.npcId, args);
       handlers.interactWithAnimal = () => interactWithAnimal(state, command.data, args);

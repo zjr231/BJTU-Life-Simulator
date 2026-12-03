@@ -1,4 +1,4 @@
-(function (root) {
+﻿(function (root) {
   'use strict';
   const RULES = { version: 3, appVersion: '0.9.1', saveFormatVersion: 1, terms: 8, time: 12, energy: 80, maxEnergy: 100, maxAttribute: 100, maxPreparation: 100, initialMoney: 1000, initialSocial: 20, initialFitness: 50, initialMood: 70, livingCost: 300, termLivingCost: 4800, lowMood: 30, fitnessThreshold: 60 };
   // initialMoney/livingCost are retained only for the current term of legacy saves.
@@ -276,6 +276,7 @@
     sickVisit: { place: 'hospital', title: '看病开药', description: '在候诊区等了半小时。校医开了药，叮嘱按时吃、别熬夜。', time: 1, energy: 3, fitnessCost: 1, money: 60, mood: 8, limit: 2 },
     treatment: { place: 'hospital', title: '校医院就诊', description: '身体已经亮红灯。先挂个号，把状态稳下来。', time: 1, energy: 0, fitnessCost: 0, money: 20, fitnessFloor: 25, sickOnly: true, emergencyMoney: true, hint: '生病时只能先来校医院；诊费 20 元，钱包不够时按现有余额支付。' },
     alumniVolunteer: { place: 'hotel', title: '校友接待志愿', description: '给返校校友签到、指路、搬资料。听他们聊起当年的北交，好像比现在还要热闹。', time: 2, energy: 10, fitnessCost: 2, money: 0, social: 5, mood: 3, limit: 2 },
+    aquariumVolunteer: { place: 'gate', title: '志愿活动', firstTitle: '海洋馆志愿', repeatTitle: '常规志愿', description: '在南门集合，跟着志愿者服务团参加一次志愿活动。', firstDescription: '第一次报名，队伍会统一前往海洋馆。签到、分组、照看来参观的小朋友，一个下午很快过去。', repeatDescription: '和志愿者服务团的同学一起完成常规志愿。搬物料、维持秩序、给来参加活动的人指路，时间会在忙碌里过去。', time: 3, energy: 15, fitnessCost: 3, money: 0, social: 6, mood: 4, limit: 2 },
     dinnerTreat: { place: 'hotel', title: '请室友聚餐', description: '在红果园宾馆点一桌，把最近各忙各的几个人重新凑齐。结账时心疼一下，坐下来还是觉得值。', time: 1, energy: 0, fitnessCost: 0, money: 100, social: 6, mood: 6, limit: 1, hint: '可选社交支出，每学期一次。' },
     show: { place: 'auditorium', title: '看演出', description: '会堂今晚有演出。灯暗下来的时候，你才想起上次看戏还是高中。', time: 1, energy: 2, fitnessCost: 1, money: 40, mood: 8, social: 2, limit: 3 }
   };
@@ -405,6 +406,17 @@
     zhouNingMeet: { priority: 5, title: '图书馆里的周宁', description: '你合上刚做完的习题，旁边的男生指了指你的教材：“你也选了这门课？我叫周宁。刚才那个知识点，我整理过一版笔记。”他把草稿纸轻轻推过来，纸角写着几个清楚的小标题。', trigger: '第一次在图书馆自习后，你认识了一位同年级同学', choices: [
       { id: 'discuss', title: '自我介绍，聊聊刚才的题', description: '把自己的解法也写在纸上。你们发现，卡住的地方恰好可以互相补足。', fitnessCost: 0, preparation: 3, social: 2, mood: 2 },
       { id: 'later', title: '交换姓名，约好下次一起学', description: '今天先收拾书包，记下他的名字。之后可以从人物关系网联系周宁。', fitnessCost: 0 }
+    ] },
+    aquariumVolunteerMeet: { priority: 6, title: '海洋馆志愿 · 南门集合', description: '南门旗杆下已经聚了七八个人。折叠桌上摊着签到表、矿泉水和一叠蓝色志愿马甲。一个抱著名单的女生从人群里快步过来，先低头看了眼表，又抬头看向你：“你也是来参加海洋馆志愿的吧？我是余知微，今天负责带队。”她把笔递过来，语速很快，却很清楚地补了一句：“先签个到，等会儿我们统一过去。第一次来的话，跟着我就行。”', trigger: '第一次参加海洋馆志愿，在南门集合', choices: [
+      { id: 'join', fitnessCost: 0, title: '跟她去签到', description: '你接过笔，在签到表上写下名字。余知微确认你这一栏没漏，抬手朝队伍点了点：“跟上，队伍在那边。”' }
+    ] },
+    yuZhiweiConfession: { priority: 7, title: '余知微的坦白', description: '志愿活动结束后，余知微让你在活动中心门口等一下。她把名单收进包里，站到你面前：“我想了很久，还是想当面问你。和我在一起，好不好？”', trigger: '与余知微的相识度达到满值', choices: [
+      { id: 'accept', fitnessCost: 0, title: '认真答应她', description: '你把自己的心意说清楚。她愣了一下，随即笑起来，像是终于放下了什么。', mood: 8, social: 3 },
+      { id: 'decline', fitnessCost: 0, title: '先做朋友', description: '你谢谢她的坦白，也把话说清楚。她点点头，没有追问，只说明天南门见。', mood: 1 }
+    ] },
+    yuZhiweiDate: { priority: 8, title: '交往后的周末', description: '周六下午没有志愿安排。余知微提前到了银杏大道，手里拿着两杯热饮，看见你就把其中一杯递过来：“今天不排名单，也不赶时间。你想走一圈，还是找个地方坐会儿？”', trigger: '与余知微交往后，她第一次主动约你', choices: [
+      { id: 'walk', fitnessCost: 0, title: '陪她沿银杏大道走一圈', description: '你们慢慢走了一段，聊的都是这周零碎的小事。她没催你，也没看表。', time: 0, mood: 6, social: 2 },
+      { id: 'sit', fitnessCost: 0, title: '找张长椅坐一会儿', description: '她把热饮放在脚边，讲起部门里新来的干事。你听着，偶尔接一句，她就笑。', time: 0, mood: 5, social: 1 }
     ] },
     zhouNingPresentation: { priority: 32, title: '周宁的课程展示', description: '周宁把整理好的笔记摊在桌上，却迟迟没开始讲：“题目我会做，可一想到站上讲台，脑子就空了。你能陪我练一遍吗？”这次，轮到你帮他迈出一步。', trigger: '相识度达到 30，并且至少一起学习过一次', choices: [
       { id: 'outline', title: '一起梳理讲解顺序', description: '先把知识点连成清楚的顺序，再陪他讲一遍。充分准备能托住不稳定的发挥。', time: 1, energy: 8, fitnessCost: 2 },

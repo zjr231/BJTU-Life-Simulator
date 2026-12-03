@@ -1413,7 +1413,7 @@ body.hide-hotspot-rings .map-hotspot::before { display: none; }
 .vn-choice:disabled { cursor: default; background: rgba(38,54,47,.82); color: #dcdfcf; opacity: .72; border-color: rgba(232,232,213,.4); }
 .vn-dialogue { position: relative; z-index: 4; grid-row: 2; margin: 0 4%; min-height: 176px; padding: 27px 31px 23px; border: 1px solid rgba(239,223,181,.75); border-top: 2px solid #dfc58a; border-radius: 6px; background: rgba(12,37,29,.94); box-shadow: 0 12px 35px rgba(14,31,24,.24); backdrop-filter: blur(15px); }
 .vn-speaker { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
-.vn-speaker strong { font-family: "Songti SC", "SimSun", serif; font-size: 24px; letter-spacing: .18em; color: #ffe6ad; }
+.vn-speaker strong { flex-shrink: 0; white-space: nowrap; font-family: "Songti SC", "SimSun", serif; font-size: 24px; letter-spacing: .18em; color: #ffe6ad; }
 .vn-speaker span { font-size: 11px; letter-spacing: .13em; color: #d3dbc8; }
 .vn-dialogue .vn-speech { margin: 0; font-size: clamp(15px, 1.5vw, 19px); line-height: 1.95; letter-spacing: .025em; color: #fffaf0; }
 .vn-dialogue .vn-context { margin: 14px 0 0; padding-top: 11px; border-top: 1px solid rgba(224,223,195,.2); font-size: 11px; line-height: 1.8; color: #cad5bd; }
@@ -1438,7 +1438,7 @@ body.hide-hotspot-rings .map-hotspot::before { display: none; }
   .vn-choice span { font-size: 12px; }
   .vn-choice small { font-size: 10px; line-height: 1.5; }
   .vn-dialogue { margin: 0 12px; min-height: 200px; padding: 19px 18px 15px; }
-  .vn-speaker { margin-bottom: 9px; }
+  .vn-speaker { gap: 9px; margin-bottom: 9px; }
   .vn-speaker strong { font-size: 22px; }
   .vn-dialogue .vn-speech { font-size: 14px; line-height: 1.85; }
   .vn-dialogue .vn-context { font-size: 10px; line-height: 1.6; margin-top: 11px; padding-top: 8px; }

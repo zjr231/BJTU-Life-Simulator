@@ -60,6 +60,19 @@ test('0–29 只寒暄，30 起才出现本地点活动候选并接受邀请', (
   assert.equal(declined.state.npcConversation.id, ready.npcConversation.id);
 });
 
+test('兴趣练习可作为共同活动，仍受入门器材前置限制', () => {
+  let state = cast.meet(game.createGame({ seed: 'hobby-activity' }), 'linXia');
+  state = cast.set(state, 'linXia', { ...cast.get(state, 'linXia'), familiarity: 50 });
+  const withoutGear = { ...state, growth: { version: 1, purchased: {} } };
+  assert.equal(game.npcAvailability(withoutGear, 'linXia', 'hobbyPractice', undefined, { place: 'activity' }).ok, false);
+  const withGear = { ...state, growth: { version: 1, purchased: { hobbyGear: { term: 1, revision: 1 } } } };
+  const check = game.npcAvailability(withGear, 'linXia', 'hobbyPractice', undefined, { place: 'activity' });
+  assert.ok(check.ok, check.reason);
+  assert.equal(cast.activityLabel('linXia', 'hobbyPractice'), '一起练习兴趣');
+  assert.match(cast.activityReply('linXia', 'hobbyPractice'), /练一会儿/);
+  assert.ok(cast.MEMORIES.activity_hobbyPractice);
+});
+
 test('邀请只接受当前见面的地点，错误地点提示去哪里', () => {
   const state = conversation(50, 'think');
   assert.equal(game.npcAvailability(state, 'linXia', 'exercise', undefined, { place: 'think' }).ok, false);
@@ -192,8 +205,16 @@ function npcConversation(npcId, familiarity = 50, place = null) {
 function requestReply(state, npcId, text, reply) {
   return agent.request({
     state, npcId, text, candidates: game.npcCandidates(state, npcId), relay: '/test',
-    fetchFn: async () => ({ ok: true, json: async () => ({ reply: JSON.stringify(reply) }) })
+    fetchFn: async () => ({ ok: true, json: async () => ({ reply: JSON.stringify({ basis: [['talk']], ...reply }) }) })
   });
+}
+
+function plainThenBasis(plain, corrected) {
+  return async (_, { body }) => {
+    const rows = JSON.parse(body).messages;
+    const correctedReply = rows.some(row => String(row.content || '').includes('上一次回复缺少 basis'));
+    return { ok: true, json: async () => ({ reply: correctedReply ? JSON.stringify({ basis: [['talk']], ...corrected }) : plain }) };
+  };
 }
 
 function recordReply(state, npcId, text, decision) {
@@ -337,7 +358,7 @@ test('中转只回纯文本答应时按本地点候选恢复确认', async () =>
   const state = conversation(50, 'track');
   const decision = await agent.request({
     state, npcId: 'linXia', text: '一起跑不跑两圈？', candidates: game.npcCandidates(state, 'linXia'),
-    relay: '/test', fetchFn: async () => ({ ok: true, json: async () => ({ reply: '这话听着就来劲，跑！' }) })
+    relay: '/test', fetchFn: plainThenBasis('这话听着就来劲，跑！', { say: '这话听着就来劲，跑！', intent: 'none' })
   });
   assert.equal(decision.intent, 'exercise');
   const recorded = recordReply(state, 'linXia', '一起跑不跑两圈？', decision);
@@ -347,7 +368,7 @@ test('中转只回纯文本答应时按本地点候选恢复确认', async () =>
   // 拒绝式纯文本不恢复 intent。
   const declined = await agent.request({
     state, npcId: 'linXia', text: '一起跑不跑两圈？', candidates: game.npcCandidates(state, 'linXia'),
-    relay: '/test', fetchFn: async () => ({ ok: true, json: async () => ({ reply: '今天先不了，改天吧。' }) })
+    relay: '/test', fetchFn: plainThenBasis('今天先不了，改天吧。', { say: '今天先不了，改天吧。', intent: 'none' })
   });
   assert.equal(declined.intent, 'none');
 
@@ -355,7 +376,7 @@ test('中转只回纯文本答应时按本地点候选恢复确认', async () =>
   const wrongPlace = await agent.request({
     state: conversation(50, 'think'), npcId: 'linXia', text: '一起跑不跑两圈？',
     candidates: game.npcCandidates(conversation(50, 'think'), 'linXia'),
-    relay: '/test', fetchFn: async () => ({ ok: true, json: async () => ({ reply: '行啊，跑！' }) })
+    relay: '/test', fetchFn: plainThenBasis('行啊，跑！', { say: '行啊，跑！', intent: 'none' })
   });
   assert.equal(wrongPlace.intent, 'none');
   assert.match(wrongPlace.say, /操场/);
@@ -374,7 +395,7 @@ test('纯文本恢复从严：反问、评价与婉拒不生成确认', async ()
   for (const reply of cases) {
     const decision = await agent.request({
       state, npcId: 'linXia', text, candidates: game.npcCandidates(state, 'linXia'),
-      relay: '/test', fetchFn: async () => ({ ok: true, json: async () => ({ reply }) })
+      relay: '/test', fetchFn: plainThenBasis(reply, { say: reply, intent: 'none' })
     });
     assert.equal(decision.intent, 'none', reply);
     assert.equal(decision.say, reply);
@@ -382,7 +403,7 @@ test('纯文本恢复从严：反问、评价与婉拒不生成确认', async ()
   // JSON 漏填 intent 与显式 none 同权，答应台词仍可恢复。
   const missing = await agent.request({
     state, npcId: 'linXia', text: '一起跑不跑两圈？', candidates: game.npcCandidates(state, 'linXia'),
-    relay: '/test', fetchFn: async () => ({ ok: true, json: async () => ({ reply: '{"say":"行，跑两圈吧。"}' }) })
+    relay: '/test', fetchFn: plainThenBasis('{"say":"行，跑两圈吧。"}', { say: '行，跑两圈吧。', intent: 'none' })
   });
   assert.equal(missing.intent, 'exercise');
 });

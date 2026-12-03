@@ -47,7 +47,7 @@ test('事件检查展示学期和前置差距，检查过程不消耗随机数�
 });
 test('三位人物构造前置后可触发剧情，陪同行动依然遵守游戏规则', () => {
   const source = dev.semester(null,3).state;
-  for (const npcId of Object.keys(game.npcCast.PROFILES)) {
+  for (const npcId of Object.values(game.npcCast.PROFILES).filter(profile => profile.storyId).map(profile => profile.id)) {
     const prepared = dev.prepareStory(source,npcId).state;
     assert.equal(game.npcStoryAvailability(prepared,npcId).ok,true,npcId);
     const story = game.runNpcStory(prepared,{ npcId, choice: npcId === 'zhouNing' ? 'start' : 'prepare' });

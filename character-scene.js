@@ -34,6 +34,10 @@
     }
     return directory + fallbackPose + '.webp';
   }
+  function portraitAtPlace(profile, place) {
+    const portraits = profile.portraitsByPlace;
+    return portraits && Object.hasOwn(portraits, place) ? portraits[place] : profile.portrait;
+  }
   const h = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   function render(view) {
     const name=h(view.profile.name),identity=h(view.profile.identity||'同年级同学');
@@ -50,7 +54,7 @@
     }
     const portrait = view.profile.id === 'linXia' && view.place
       ? linXiaPortrait(view.place, view.chat && alreadySpoken ? view.emotion : null, view.chat ? 'neutral' : 'happy-mild')
-      : view.profile.portrait;
+      : portraitAtPlace(view.profile, view.place);
     if (view.pendingText) messages.push({ role: 'user', content: view.pendingText, key: 'pending:' + view.pendingText });
     const messageText = item => item.role === 'assistant' && view.typingReply && item.key === view.typingReply.key
       ? '<span class="vn-sr-only">' + h(item.content) + '</span><span id="vnTypingText" aria-hidden="true">' + h(view.typingReply.visible) + '</span>'
@@ -94,7 +98,7 @@
       + '<p>' + h(line) + '</p>' + (choices ? '<div class="npc-meet-choices">' + choices + '</div>' : '') + '</div>'
       + '<button type="button" class="npc-meet-later" data-meet-step="' + h(step) + '" data-meet-option="later">稍后</button></section>';
   }
-  const api = { render, renderMeeting, linXiaPortrait };
+  const api = { render, renderMeeting, linXiaPortrait, portraitAtPlace };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CampusCharacterScene = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

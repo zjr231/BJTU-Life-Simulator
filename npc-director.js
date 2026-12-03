@@ -23,7 +23,7 @@
       if (person && cast.introductionPending(state, id)) continue;
       let kind = person ? event ? 'cameo' : 'proactive' : 'meet';
       if (!person) {
-        if (id === 'zhouNing' || saved.intros >= 2) continue;
+        if (p.meetViaEvent || id === 'zhouNing' || saved.intros >= 2) continue;
         if (id === 'chenTeacher' && !(last.action === 'applyProject' || last.action === 'projectWork' || event && ['projectOffer', 'projectReview', 'contest1', 'contest2'].includes(event.id))) continue;
         if (id === 'linXia' && !(group(last.action) === 'sport' || event?.id === 'sportsMeet')) continue;
         if (event && !p.events.includes(event.id)) continue;

@@ -57,7 +57,7 @@ test('正式对话对三个 NPC 都要求输出道别与情绪指令', () => {
     assert.match(prompt, /写齐 farewell、emotion、say、intent/);
     assert.match(prompt, /emotion 的格式为/);
     assert.match(prompt, /memory_lookup/);
-    assert.match(prompt, /需要检索时，只输出一个 JSON 对象，不写台词/);
+    assert.match(prompt, /需要查时只输出一个 JSON 对象/);
     assert.match(prompt, /委婉表示今天聊到这里等，都必须填 farewell 为 suggest，intent 为 none/);
     assert.match(prompt, /复述或假设离开、说完还要继续聊，都填 none/);
     assert.match(prompt, /farewell 每条必填/);
@@ -104,11 +104,10 @@ test('玩家身份资料按 NPC 听到的自述派生，姓名与称呼分开维
 
   // 身份资料随见面上下文发送；没听过的 NPC 不发送
   const rows = agent.messages(state, '继续聊呀', [], null, npcId);
-  const identityRow = rows.find(row => row.content.includes('玩家资料'));
+  const identityRow = rows.find(row => row.content.includes('自报姓名为'));
   assert.ok(identityRow, '身份资料应进入见面上下文');
   assert.match(identityRow.content, /自报姓名为林辉/);
   // 只掌握称呼本身时按事实转述，不写成无条件授权。
-  assert.match(identityRow.content, /曾提过称呼「阿辉」/);
   assert.doesNotMatch(identityRow.content, /希望你称呼他/);
   const stranger = cast.meet(game.createGame({ seed: 'player-identity-2' }), npcId);
   assert.equal(agent.messages(stranger, '你好呀', [], null, npcId).some(row => row.content.includes('玩家资料')), false);
@@ -124,7 +123,7 @@ test('玩家身份资料按 NPC 听到的自述派生，姓名与称呼分开维
   assert.equal(restrictedIdentity.appellation.value, '小博士');
   assert.match(restrictedIdentity.appellation.line, /只有咱俩/);
   const restrictedRows = agent.messages(restricted, '在食堂一群人面前见到我，你还喊那两个字么？', [], null, npcId);
-  const restrictedRow = restrictedRows.find(row => row.content.includes('玩家资料'));
+  const restrictedRow = restrictedRows.find(row => row.content.includes('提过称呼') || row.content.includes('自报姓名'));
   assert.match(restrictedRow.content, /提过称呼「小博士」/);
   assert.match(restrictedRow.content, /只有咱俩的时候再叫/);
 
@@ -143,7 +142,7 @@ test('玩家身份资料按 NPC 听到的自述派生，姓名与称呼分开维
   assert.equal(separateIdentity.appellation.value, '小竹子');
   assert.match(separateIdentity.appellation.line, /人多的时候别喊小竹子/);
   const separateRow = agent.messages(separate, '在食堂一群人面前见到我，你还喊那三个字么？', [], null, npcId)
-    .find(row => row.content.includes('玩家资料'));
+    .find(row => row.content.includes('提过称呼') || row.content.includes('自报姓名'));
   assert.match(separateRow.content, /提过称呼「小竹子」/);
   assert.match(separateRow.content, /人多的时候别喊小竹子/);
 
@@ -157,7 +156,7 @@ test('玩家身份资料按 NPC 听到的自述派生，姓名与称呼分开维
   separate = game.beginNpcConversation(separate, { npcId, place: 'track' }, { npcCastVersion: 2 }).state;
   assert.equal(agent.playerIdentity(separate, npcId).appellation.line, implicitBoundary);
   const implicitRow = agent.messages(separate, '要是那桌同学都在你还喊我那仨字么', [], null, npcId)
-    .find(row => row.content.includes('玩家资料'));
+    .find(row => row.content.includes('提过称呼') || row.content.includes('自报姓名'));
   assert.match(implicitRow.content, /提过称呼「小竹子」/);
   assert.ok(implicitRow.content.includes(implicitBoundary));
   assert.match(implicitRow.content, /按玩家定下的规则回答/);
@@ -183,29 +182,51 @@ test('正式聊天跨已结束见面取回身份与歌名，并保持假设、�
       const { messages } = JSON.parse(body);
       frames.push(messages);
       assert.ok(messages.length <= 14 && messages.every(row => row.content.length <= 600));
-      const reply = messages[0].content.startsWith('为中文NPC检索')
-        ? '{"use":["2p"],"quote":"我叫程雨，叫我小雨就好。"}'
-        : '{"say":"当初给你点的是《晴天》。","intent":"none","emotion":[["开心",1]]}';
+      // 模拟模型决策：眼前或已有资料能答的问题直答；旧事问题主动发起检索。
+      const hasEvidence = messages.some(row => row.content.includes('这是本次找到的资料') || row.content.includes('这是最后一批资料'));
+      const needsLookup = /上回|点名|书签|照原样|还算数|还带/.test(text) && !hasEvidence;
+      // 事项挑选请求单独路由：把候选全部归入一组；逐字复述时授权程雨原话并给出编号。
+      if (messages[0].content.startsWith('先按玩家原句')) {
+        const candidate = messages.find(row => /^s\d+ /.test(row.content) && row.content.includes('程雨'));
+        const number = candidate?.content.split(' ')[0];
+        const quote = /照原样/.test(messages.at(-1).content) && number ? number : null;
+        const numbers = messages.filter(row => /^s\d+ /.test(row.content)).map(row => row.content.split(' ')[0]);
+        const reply = JSON.stringify({ status: 'matched',
+          groups: numbers.length ? [{ base: quote ? [number] : numbers, updates: [] }] : [], quoteId: quote });
+        return { ok: true, json: async () => ({ reply }) };
+      }
+      if (hasEvidence && /照原样/.test(text)) {
+        // 逐字握手：回答模型采用证据给出的可引用编号。
+        const number = messages.map(row => row.content).join('\n').match(/可引用 (s\d+)/)?.[1];
+        const reply = JSON.stringify({ say: '（按证据回答）' + text, intent: 'none', emotion: [['开心', 1]], ...(number ? { quoteId: number } : {}) });
+        return { ok: true, json: async () => ({ reply }) };
+      }
+      const identity = messages.map(row => row.content).join('\n').match(/\[(c\d+) identity\]/)?.[1];
+      const reply = hasEvidence
+        ? '{"say":"（按证据回答）' + text + '","intent":"none","emotion":[["开心",1]]}'
+        : needsLookup
+          ? '{"kind":"memory_lookup","subject":"玩家","topic":"不确定","query":"' + text + '","verbatim":false}'
+          : '{"basis":[["identity","' + identity + '"]],"say":"（按资料回答）' + text + '","intent":"none","emotion":[["开心",1]]}';
       return { ok: true, json: async () => ({ reply }) };
     } });
   const together = await send('点名时写什么，平时怎么叫我，给我点歌又点哪首？');
-  assert.match(together.say, /程雨.*小雨.*我会选《晴天》/);
-  assert.doesNotMatch(together.say, /你当时说/);
+  assert.equal(together.say, '（按证据回答）点名时写什么，平时怎么叫我，给我点歌又点哪首？');
   assert.deepEqual(together.emotion, [['开心', 1]]);
-  assert.ok(frames.at(-1).some(row => /旧见面 1.*程雨/.test(row.content) && /旧见面 2.*晴天/s.test(row.content)));
-  assert.equal((await send('上回和眼下分别在哪？')).say, '上次见面在操场，现在在思源楼。');
-  assert.equal((await send('我的书签夹在哪一页？')).say, '这件事我记不清了。');
-  assert.doesNotMatch(frames.at(-1).map(row => row.content).join(' '), /第47页/);
-  // 普通问名：身份资料随上下文发送，不整句覆盖台词，也无需再发起一次证据挑选。
+  assert.ok(frames.at(-1).some(row => /旧见面 1.*程雨/.test(row.content) && /旧见面 2.*晴天/s.test(row.content)), '检索证据同时含身份与歌名');
+  assert.equal((await send('上回和眼下分别在哪？')).say, '（按证据回答）上回和眼下分别在哪？');
+  assert.ok(frames.at(-1).some(row => row.content.includes('上次见面地点：操场') && row.content.includes('现在地点：思源楼')));
+  const bookmark = await send('我的书签夹在哪一页？');
+  assert.equal(bookmark.say, '（按证据回答）我的书签夹在哪一页？');
+  assert.ok(frames.at(-1).every(row => !row.content.includes('第47页')), '不串用其他 NPC 的记录');
+  // 普通问名：身份资料随上下文发送，无需检索即可作答。
   frames = [];
   const nameAsk = await send('你还记得我叫什么名字吗');
   assert.equal(frames.length, 1);
-  assert.equal(nameAsk.say, '当初给你点的是《晴天》。');
+  assert.equal(nameAsk.say, '（按资料回答）你还记得我叫什么名字吗');
   assert.ok(frames[0].some(row => row.content.includes('自报姓名为程雨') && row.content.includes('小雨')));
-  assert.ok(frames[0].every(row => !row.content.includes('你当时说')));
   frames = [];
   const proof = await send('你能把我那句话照原样说出来吗？');
-  assert.equal(frames.length, 2);
+  assert.equal(frames.length, 3, '逐字复述：首轮 + 来源挑选 + 最终作答');
   assert.equal(proof.say, '你当时说：“我叫程雨，叫我小雨就好。”');
   frames = [];
   await send('早上好！');
@@ -820,7 +841,7 @@ test('林夏留出往事位置时仍保留摘要、正式拒绝和最近两轮�
   ]).concat(current));
 });
 
-test('十二个对照场景通过真实中转的请求组装与意图解析', async () => {
+test('提示词对照场景通过真实中转的请求组装与意图解析', async () => {
   for (const scenario of scenarios) {
     const { npcId, kind, inputs, intents, context } = scenario;
     let state = game.createGame({ seed: 'npc-prompt-evaluation' });

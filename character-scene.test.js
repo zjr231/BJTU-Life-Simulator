@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { render, renderMeeting } = require('./character-scene.js');
+const { profile } = require('./npc-cast.js');
 
 function linXiaView(place, emotion) {
   return {
@@ -20,6 +21,42 @@ function linXiaView(place, emotion) {
 }
 const portrait = (place, emotion) =>
   render(linXiaView(place, emotion)).match(/class="vn-character"><img src="([^"]+)"/)[1];
+
+test('周宁按地点换装，未知地点使用默认日常装', () => {
+  const view = { ...linXiaView(), profile: profile('zhouNing') };
+  const expected = new Map([
+    ['library', 'casual'],
+    ['ginkgo', 'casual'],
+    ['think', 'formal'],
+    ['auditorium', 'formal'],
+    ['track', 'varsity'],
+    ['unknown', 'casual'],
+    [undefined, 'casual']
+  ]);
+  for (const [place, outfit] of expected) {
+    const src = render({ ...view, place }).match(/class="vn-character"><img src="([^"]+)"/)[1];
+    assert.equal(src, 'assets/characters/zhou-ning-' + outfit + '/neutral.webp', String(place));
+  }
+});
+
+test('余知微按地点换装，未知地点使用默认毛呢大衣', () => {
+  const view = { ...linXiaView(), profile: profile('yuZhiwei') };
+  const expected = new Map([
+    ['gate', 'puffer'],
+    ['ginkgo', 'puffer'],
+    ['activity', 'jersey'],
+    ['library', 'wool-coat'],
+    ['think', 'wool-coat'],
+    ['yifu', 'wool-coat'],
+    ['auditorium', 'wool-coat'],
+    ['unknown', 'wool-coat'],
+    [undefined, 'wool-coat']
+  ]);
+  for (const [place, outfit] of expected) {
+    const src = render({ ...view, place }).match(/class="vn-character"><img src="([^"]+)"/)[1];
+    assert.equal(src, 'assets/characters/yu-zhiwei-' + outfit + '/neutral.webp', String(place));
+  }
+});
 
 test('林夏聊天立绘按地点选择服装，未知地点回退到校园装', () => {
   assert.equal(portrait('track', [['难过', 3]]), 'assets/characters/lin-xia-black-sport/downcast-strong.webp');

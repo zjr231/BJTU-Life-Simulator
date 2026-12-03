@@ -138,7 +138,7 @@ test('依据不足、词表外和缺少标签不计分，重试成功只结算�
     fetchFn: async () => {
       calls++;
       if (calls < 3) return { ok: false, json: async () => ({ reply: '' }) };
-      return { ok: true, json: async () => ({ reply: JSON.stringify({ emotion: [['开心', 2]], say: '今天心情不错。', intent: 'none' }) }) };
+      return { ok: true, json: async () => ({ reply: JSON.stringify({ basis: [['talk']], emotion: [['开心', 2]], say: '今天心情不错。', intent: 'none' }) }) };
     }
   });
   assert.equal(calls, 3);
