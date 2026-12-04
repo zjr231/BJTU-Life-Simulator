@@ -9,7 +9,7 @@
     goal: '准备好课程展示，也练习把自己的想法讲给别人听。',
     preference: '喜欢安静的散步、轻松的球局和有趣的演出；重视约定，愿意听朋友认真说话。',
     abilities: { academic: 80, social: 45, sport: 60 },
-    portrait: 'assets/characters/zhou-ning-casual-v1-20261125.webp', background: 'assets/scenes/campus-afternoon-v1-20261125.webp'
+    portrait: 'assets/characters/zhou-ning-casual/neutral.webp', background: 'assets/scenes/campus-afternoon-v1.png'
   };
   const MEMORIES = {
     met: '在图书馆因同一门课的作业相识', discussed: '第一次见面就一起解开了一处难点',
@@ -119,7 +119,8 @@
     clubWork: { group: 'campus', label: '一起参加社团活动', effort: 10, mood: 4, bonus: 'social', memory: '一起布置社团活动，散场后把最后的东西收好', reply: '我来搭把手。忙完以后，记得也给自己留一点玩活动的时间。' },
     applyInternship: { group: 'campus', label: '陪你申请实习', effort: 5, mood: 1, memory: '陪你准备实习申请，一起核对材料', reply: '材料我们再核对一遍。递出去以后，就安心等消息。' },
     internshipWork: { group: 'campus', label: '互相支持实习安排', effort: 12, mood: -1, bonus: 'mood', memory: '实习忙碌时互相支持，收工后交流见闻', reply: '那我们各自把今天的任务做好，下班再碰头。我想听你讲讲那边的事。' },
-    alumniVolunteer: { group: 'campus', label: '一起做志愿服务', effort: 10, mood: 4, bonus: 'social', memory: '一起接待返校校友，听到许多校园旧事', reply: '我负责引路，你来签到怎么样？遇到有趣的故事，记得讲给我听。' }
+    alumniVolunteer: { group: 'campus', label: '一起做志愿服务', effort: 10, mood: 4, bonus: 'social', memory: '一起接待返校校友，听到许多校园旧事', reply: '我负责引路，你来签到怎么样？遇到有趣的故事，记得讲给我听。' },
+    hobbyPractice: { group: 'life', label: '一起练习兴趣', effort: 5, mood: 4, bonus: 'mood', memory: '一起在活动中心练习兴趣，安静地度过了一个下午', reply: '我正好也想练一会儿。你带自己的东西来，我们各做各的，累了再聊。' }
   };
   for (const [id, activity] of Object.entries(ACTIVITIES)) MEMORIES['activity_' + id] = activity.memory;
   Object.assign(MEMORIES, { event_campusDiscussion: '和周宁偶遇后一起加入课程讨论', event_cat: '和周宁在台阶旁一起喂猫', event_seat: '周宁陪你处理了一次占座的小插曲', event_snow: '和周宁一起看过北京初雪', event_ginkgo: '在银杏大道偶遇，一起拍下金黄的校园', event_drama: '和周宁偶遇后一起看了毕业大戏' });

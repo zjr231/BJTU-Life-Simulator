@@ -31,7 +31,8 @@
       const round = state.npcConversation;
       if (round && (round.npcId !== npcId || round.place !== place)) return null;
       if (cast.introductionPending(state, npcId)) return place === profile.place ? 'introduce' : null;
-      if (get(state, npcId)) return npcConversationCooldown(state, npcId) ? null : 'chat';
+      if (get(state, npcId)) return (profile.contactPlaces && !profile.contactPlaces.includes(place)) || npcConversationCooldown(state, npcId) ? null : 'chat';
+      if (profile.meetViaEvent) return null;
       if (place !== profile.place) return null;
       if (npcId === 'linXia' && !state.history.some(entry =>
         game.relationshipRules.ACTIVITIES[entry.action]?.group === 'sport' || entry.event === 'sportsMeet')) return null;
@@ -78,7 +79,7 @@
           familiarityDelta: get(next, npcId).familiarity - get(state, npcId).familiarity }, changes: game.previewChanges(state, {}) }, check.commandId);
     }
     function npcAvailability(state, npcId, actionId, investment, options = {}) {
-      const { libraryPractice = false, legacyStudyLimit = false } = options;
+      const { libraryPractice = false, legacyStudyLimit = false, sickVisitVersion = 1 } = options;
       const p = cast.profile(npcId), person = get(state, npcId);
       if (!p || !person) return { ok: false, reason: '先在校园里认识这位人物' };
       if (cast.introductionPending(state, npcId)) return { ok: false, reason: '可以先在' + game.PLACES[p.place].title + '打个招呼' };
@@ -91,10 +92,10 @@
       if (state.phase !== 'playing' || h.activeMilitary(state)) return { ok: false, reason: '请先完成当前事件、考试或军训流程' };
       if (cast.life(state, npcId).energy < game.relationshipRules.ACTIVITIES[actionId].effort) return { ok: false, reason: p.name + '有些累，想先休息一下' };
       if (actionId === 'selfStudy' && libraryPractice) return game.libraryStudyAvailability(state);
-      const result = game.availability(state, actionId, investment, undefined, legacyStudyLimit);
+      const result = game.availability(state, actionId, investment, undefined, legacyStudyLimit, sickVisitVersion);
       if (!result.ok && result.reason === '这项行动的收益已经到头了' && game.relationshipRules.ACTIVITIES[actionId].recovery && cast.life(state, npcId).energy < 100) {
-        const preview = game.previewActionInvestment(state, actionId, investment);
-        return h.resourceCheck(state, preview?.effect || game.fitnessAdjustedEffect(state, game.getAction(state, actionId), actionId));
+        const preview = game.previewActionInvestment(state, actionId, investment, sickVisitVersion);
+        return h.resourceCheck(state, preview?.effect || game.fitnessAdjustedEffect(state, game.getAction(state, actionId, sickVisitVersion), actionId));
       }
       return result;
     }
@@ -103,7 +104,9 @@
       const person = get(state, npcId), p = cast.profile(npcId);
       if (!person || !p) return { ok: false, reason: '先认识这位人物' };
       if (cast.introductionPending(state, npcId)) return { ok: false, reason: '可以先在' + game.PLACES[p.place].title + '打个招呼' };
-      if (options.place && options.place !== p.place) return { ok: false, reason: '这件事要在' + game.PLACES[p.place].title + '再聊' };
+      if (!p.storyId) return { ok: false, reason: '这位人物暂时没有单独的事件' };
+      const storyPlace = p.storyPlace || p.place;
+      if (options.place && options.place !== storyPlace) return { ok: false, reason: '这件事要在' + game.PLACES[storyPlace].title + '再聊' };
       if (cast.totalInteractions(state) >= 4) return { ok: false, reason: '这学期共同活动已经安排满了' };
       if (npcId === 'zhouNing') return game.zhouNingAvailability(state, 'presentation', undefined, 2);
       if (state.phase !== 'playing' || h.activeMilitary(state) || game.isSick(state)) return { ok: false, reason: '先处理当前流程并照顾好身体' };
@@ -127,11 +130,12 @@
       const round = !historical && state.npcConversation?.npcId === npcId ? state.npcConversation : null;
       const place = round?.place;
       const libraryPractice = !historical || state.history.some(entry => entry.command.operation === 'submitLibraryStudy');
+      // Keep invitation eligibility stable across existing conversations and saved director plans.
       const result = (historical || person.familiarity >= 30)
-        ? Object.keys(game.relationshipRules.ACTIVITIES).filter(id => npcAvailability(state, npcId, id, undefined, { place, libraryPractice, legacyStudyLimit: historical }).ok).map(id => ({ id, label: cast.activityLabel(npcId, id) }))
+        ? Object.keys(game.relationshipRules.ACTIVITIES).filter(id => npcAvailability(state, npcId, id, undefined, { place, libraryPractice, legacyStudyLimit: historical, sickVisitVersion: 0 }).ok).map(id => ({ id, label: cast.activityLabel(npcId, id) }))
         : [];
       if (npcStoryAvailability(state, npcId, { place }).ok) {
-        const label = npcId === 'zhouNing' ? '陪周宁练习课程展示' : npcId === 'chenTeacher' ? '请老师一起复盘方案' : '陪林夏练习接力配合';
+        const label = profile.storyLabel;
         result.unshift({ id: profile.storyId, label });
       }
       if(!round && eventAvailability(state,npcId).ok && !(state.relationships?.eventCompanion?.npcId===npcId && state.relationships.eventCompanion.instanceId===state.pendingEvent?.instanceId))result.push({ id: 'joinEvent', label: '共同参与眼前的事件' });
@@ -228,12 +232,12 @@
         const invited = agent.invitePlan(state, npcId, payload.text);
         if (!invited.inviting || !invited.invited.includes(payload.intent)) return bad(state, '这位人物只回应玩家明确提出的邀约');
       }
-      const emotion = payload.kind === 'chat' && payload.source === 'online' ? agent.parseEmotion(payload.emotion) : null;
+      const emotion = payload.kind === 'chat' && (payload.source === 'online' || npcId === 'chenTeacher') ? agent.parseEmotion(payload.emotion, agent.emotionList(npcId)) : null;
       // 旧版按新话题 +2（每学期最多 8 点）；新版按每条回复的主情绪结算，正常交流也增长。
       const oldGained = state.phase === 'playing' && subject && !old.topics.includes(subject) ? Math.min(2, 8 - usage.talkGrowth) : 0;
       const beforeFamiliarity = get(next, npcId).familiarity;
       const rawGained = (state.phase === 'playing' || (inRound && libraryStudyChatReady(state))) && payload.kind === 'chat'
-        ? (emotionVersion ? agent.emotionFamiliarityDelta(beforeFamiliarity, payload.emotion, payload.source) : oldGained)
+        ? (emotionVersion ? agent.emotionFamiliarityDelta(beforeFamiliarity, payload.emotion, payload.source, agent.emotionList(npcId)) : oldGained)
         : 0;
       // 新版记录玩家实际看到的变化：接近 0/100 时提示与日志不能仍写满额增减。
       const gained = emotionVersion ? Math.max(0, Math.min(100, beforeFamiliarity + rawGained)) - beforeFamiliarity : rawGained;
@@ -281,8 +285,8 @@
     }
     function runNpcStory(state, data, options = {}) {
       const check = h.commandCheck(state, options, 'npcStory'); if (!check.ok) return check;
-      const npcId = data?.npcId, choice = data?.choice;
-      if (data?.storyVersion !== undefined && (npcId !== 'linXia' || data.storyVersion !== 1)) return bad(state, '人物故事版本无效');
+      const npcId = data?.npcId, choice = data?.choice, p = cast.profile(npcId);
+      if (data?.storyVersion !== undefined && (data.storyVersion !== 1 || !(p?.story || p?.raceStory))) return bad(state, '人物故事版本无效');
       const allowed = npcStoryAvailability(state, npcId); if (!allowed.ok) return bad(state, allowed.reason);
       if (npcId === 'zhouNing') {
         if(choice!=='start')return bad(state,'请选择开始这段人物事件');
@@ -292,8 +296,8 @@
         return h.commit(state, next, { operation: 'runNpcStory', data: { npcId, choice: 'start' }, npcCastVersion: options.npcCastVersion || 1 }, result.entry, check.commandId);
       }
       if (!['prepare', 'encourage'].includes(choice)) return bad(state, '请选择一种人物事件参与方式');
-      const person = get(state, npcId), p = cast.profile(npcId), sporty = npcId === 'linXia';
-      const raceStory = options.replayLegacyStory ? null : p.raceStory;
+      const person = get(state, npcId), sporty = npcId === 'linXia';
+      const story = options.replayLegacyStory ? null : (p.story || p.raceStory);
       const score = sporty ? state.fitness * 0.5 + state.social * 0.3 + state.mood * 0.2 : game.relationshipRules.academicAbility(state) * 0.5 + state.social * 0.3 + state.mood * 0.2;
       const level = score >= 55 ? 'good' : score >= 35 ? 'steady' : 'limited';
       const reward = choice === 'encourage' ? { mood: 4, social: 2 } : sporty ? { fitness: level === 'good' ? 7 : level === 'steady' ? 5 : 3, mood: 3, social: 2 } : { preparation: level === 'good' ? 9 : level === 'steady' ? 6 : 3, social: 2, mood: 2 };
@@ -302,14 +306,42 @@
       const adjusted = game.fitnessAdjustedEffect(state, raw, sporty ? 'exercise' : null);
       const resolved = game.npcSupport.resolve(state, adjusted, game.fitnessAdjustedEffect({ ...state, fitness: 50 }, raw, sporty ? 'exercise' : null), p.storyId, npcId);
       const changes = game.previewChanges(state, resolved.effect), usage = cast.usage(state, npcId), current = cast.life(state, npcId);
-      const memory = raceStory?.memory || 'story_' + p.storyId;
+      const memory = story?.memory || 'story_' + p.storyId;
       let next = cast.set(h.applyChanges(state, changes), npcId, { ...person, familiarity: Math.min(100, person.familiarity + (choice === 'prepare' ? 8 : 6)), story: { id: p.storyId, choice, level, term: state.term }, memories: [...new Set([...person.memories, memory])], ...(person.agent?{agent:{...agent.read(state,npcId),proposal:agent.read(state,npcId).proposal?.id===p.storyId?null:agent.read(state,npcId).proposal}}:{}), life: { ...current, goal: 'explore', energy: Math.max(0, current.energy - 6), mood: Math.min(100, current.mood + 5) } });
       next = cast.setUsage(next, npcId, { ...usage, interactions: usage.interactions + 1 });
       next = h.attachEvents(next, 'eventChoice');
-      const description = raceStory ? raceStory.outcomes[choice] : sporty ? '谢谢你陪我把节奏重新练了一遍。原来赛前紧张也可以直接和队友说，我没必要一个人扛着。' : '把问题、依据和验证办法放在一起，方案就清楚多了。接下来带着自己的验证结果继续推进，我会记得今天的讨论。';
-      const title = raceStory?.title || (sporty ? '接力前的配合' : '方案复盘');
-      const command = { operation: 'runNpcStory', data: { npcId, choice, ...(raceStory ? { storyVersion: 1 } : {}) }, npcCastVersion: options.npcCastVersion || 1, npcSupportVersion: 1 };
+      const description = story ? story.outcomes[choice] : sporty ? '谢谢你陪我把节奏重新练了一遍。原来赛前紧张也可以直接和队友说，我没必要一个人扛着。' : '把问题、依据和验证办法放在一起，方案就清楚多了。接下来带着自己的验证结果继续推进，我会记得今天的讨论。';
+      const title = story?.title || (sporty ? '接力前的配合' : '方案复盘');
+      const command = { operation: 'runNpcStory', data: { npcId, choice, ...(story ? { storyVersion: 1 } : {}) }, npcCastVersion: options.npcCastVersion || 1, npcSupportVersion: 1 };
       return h.commit(state, next, command, { action: 'npcStory', title: p.name + ' · ' + title, changes, fitnessCost: 1, npcStory: { id: p.storyId, choice, level }, support: resolved.support, relationship: { characterId: npcId, kind: 'story', gained: get(next, npcId).familiarity - person.familiarity, familiarity: get(next, npcId).familiarity, description } }, check.commandId);
+    }
+    function npcRomanceAvailability(state, npcId) {
+      const p = cast.profile(npcId), person = get(state, npcId);
+      if (!p?.romance || !person) return { ok: false, ready: false, reason: '还没有到能说这件事的时候' };
+      if (person.romance?.status) return { ok: false, ready: false, reason: person.romance.status === 'dating' ? '你们已经在交往了' : '这件事已经说开了' };
+      if (state.phase !== 'playing' || state.pendingEvent) return { ok: false, ready: false, reason: '先处理眼前的事' };
+      if (person.familiarity < p.romance.playerAt) return { ok: false, ready: person.familiarity >= p.romance.npcAt, reason: '相识度达到 ' + p.romance.playerAt + ' 后才能把心意说明白' };
+      return { ok: true, ready: person.familiarity >= p.romance.npcAt, reason: '' };
+    }
+    function confessNpc(state, data, options = {}) {
+      const check = h.commandCheck(state, options, 'confessNpc');
+      if (!check.ok) return check;
+      const npcId = data?.npcId, p = cast.profile(npcId), person = get(state, npcId);
+      if (!p || !person) return bad(state, '人物身份无效');
+      const availability = npcRomanceAvailability(state, npcId);
+      if (!availability.ok) return bad(state, availability.reason);
+      const line = typeof data.line === 'string' && data.line.trim() ? data.line.trim().slice(0, 120) : '我想认真告诉你，我喜欢你。';
+      const saved = agent.read(state, npcId);
+      const next = cast.set(state, npcId, {
+        ...person,
+        romance: { status: 'dating', initiator: 'player', sinceTerm: state.term },
+        memories: [...new Set([...person.memories, p.romance.memory])],
+        agent: { ...saved, proposal: null, messages: [...saved.messages, { role: 'user', content: line, term: state.term }, { role: 'assistant', content: '我听见了。那我们就认真试试看，之后也把话说清楚。', term: state.term }].slice(-12) }
+      });
+      return h.commit(state, next, { operation: 'confessNpc', data: { npcId, line } }, {
+        action: 'npcRomance', title: p.name + ' · 把心意说清楚', changes: game.previewChanges(state, {}),
+        relationship: { characterId: npcId, kind: 'romance', gained: 0, familiarity: person.familiarity, description: '你与' + p.name + '开始交往。' }
+      }, check.commandId);
     }
     function resolveNpcProposal(state, data, options = {}) {
       const check = h.commandCheck(state, options, 'npcProposal'); if (!check.ok) return check;
@@ -318,7 +350,7 @@
       const saved = agent.read(state, npcId), proposal = saved.proposal;
       if (!proposal || proposal.term !== state.term || proposal.npcId && proposal.npcId !== npcId || options.proposalRevision !== proposal.createdRevision || !['accept', 'decline'].includes(answer)) return bad(state, '人物或邀请已经更新');
       const command = { operation: 'resolveNpcProposal', data: { npcId, answer }, proposalRevision: proposal.createdRevision, npcCastVersion: options.npcCastVersion || 1, npcSupportVersion: 1 };
-      if (data.storyVersion !== undefined && (npcId !== 'linXia' || answer !== 'accept' || proposal.id !== cast.profile(npcId).storyId || data.storyVersion !== 1)) return bad(state, '人物故事版本无效');
+      if (data.storyVersion !== undefined && (data.storyVersion !== 1 || answer !== 'accept' || proposal.id !== cast.profile(npcId).storyId || !(cast.profile(npcId).story || cast.profile(npcId).raceStory))) return bad(state, '人物故事版本无效');
       if (answer === 'decline') {
         const say = npcId === 'chenTeacher' ? '可以，先按你的计划来。准备好具体问题后再讨论。' : '好，今天按你的安排来，等有空了再约。';
         const next = cast.set(state, npcId, { ...get(state, npcId), agent: { ...saved, proposal: null, messages: [...saved.messages, { role: 'user', content: '今天先不了，改天吧。', term: state.term }, { role: 'assistant', content: say, term: state.term }].slice(-12) } });
@@ -330,9 +362,10 @@
       if (result.entry.command.data?.storyVersion !== undefined) command.data.storyVersion = result.entry.command.data.storyVersion;
       const next = cast.set(result.state, npcId, { ...get(result.state, npcId), agent: { ...agent.read(result.state, npcId), proposal: null } });
       if (result.entry.investment) command.investment = result.entry.investment.amount;
+      if (result.entry.command.sickVisitVersion) command.sickVisitVersion = result.entry.command.sickVisitVersion;
       return h.commit(state, next, command, result.entry, check.commandId);
     }
-    return { npcCast: cast, npcDirector: director, npcContact, npcConversationCooldown, libraryStudyChatReady, beginNpcConversation, endNpcConversation, npcAvailability, npcStoryAvailability, npcStoryCost, npcEventAvailability: eventAvailability, npcCandidates, planNpcDirector, npcOpportunity, recordNpcDialogue, resolveNpcProposal, runNpcStory, attachNpcToEvent, boundEventNpc, finishNpcEvent };
+    return { npcCast: cast, npcDirector: director, npcContact, npcConversationCooldown, libraryStudyChatReady, beginNpcConversation, endNpcConversation, npcAvailability, npcStoryAvailability, npcStoryCost, npcEventAvailability: eventAvailability, npcCandidates, npcRomanceAvailability, confessNpc, planNpcDirector, npcOpportunity, recordNpcDialogue, resolveNpcProposal, runNpcStory, attachNpcToEvent, boundEventNpc, finishNpcEvent };
   }
   const api = { install }; if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CampusNpcGame = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

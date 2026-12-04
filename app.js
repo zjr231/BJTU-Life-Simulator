@@ -125,7 +125,6 @@ let animalPortrait = null;
 let animalPose = null;
 let animalPoseFrame = null;
 let animalPortraitLoadRevision = 0;
-let renderedMapNpcIds = '';
 let commandSequence = 0;
 let savedRevision = -1;
 let savedNpcDialogueSummaries = '';
@@ -317,12 +316,6 @@ const EVENT_CHOICE_FLAVOR = {
   'memorial129:watch': '谢幕时全场起立。身边有人小声说：这台晚会排了三个月。',
   'memorial129:later': '你拍了张节目单。横幅上的字被风吹得猎猎响。'
 };
-const NPC_MAP_POSITIONS = { chenTeacher: [86, 69] };
-const NPC_MAP_ICON = '<svg class="npc-svg" viewBox="0 0 40 48" aria-hidden="true">'
-  + '<circle cx="20" cy="12" r="7" fill="#f2c9a0"/><path d="M13 10 A7 7 0 0 1 27 10 L27 12 A7 7 0 0 0 13 12 Z" fill="#2b2b33"/>'
-  + '<g fill="#2e6fae"><rect x="9" y="21" width="3" height="11" rx="1.5"/><rect x="28" y="21" width="3" height="11" rx="1.5"/><rect x="12" y="20" width="16" height="16" rx="4"/></g>'
-  + '<rect x="13" y="28" width="14" height="6" rx="2" fill="#f4f4f4"/><rect x="29" y="21" width="7" height="14" rx="2.5" fill="#7c4a21"/>'
-  + '<g fill="#333a45"><rect x="14" y="36" width="4" height="9" rx="2"/><rect x="22" y="36" width="4" height="9" rx="2"/></g></svg>';
 const BUDGET_EFFECT_NAMES = { mood: '心情', social: '社交', energy: '精力', fitness: '体能' };
 function budgetEffectText(effects) {
   return Object.entries(effects || {}).filter(([, value]) => value).map(([key, value]) => (BUDGET_EFFECT_NAMES[key] || key) + ' ' + (value > 0 ? '+' : '−') + Math.abs(value)).join('、') || '无属性变化';
@@ -1230,7 +1223,6 @@ function renderState() {
   renderSaveStatus();
   renderRecordsPanel();
   renderRelationshipsPanel();
-  renderNpcLayer();
   $('#dialogSave').hidden = ['admission', 'login', 'restart', 'returnHome', 'save', 'load', 'confirmSave', 'courseSelection', 'budget', 'confirmCheat', 'confirmEnding', 'positionPicker'].includes(dialogMode);
   syncBarHeight();
   if (activePlace) renderActions();
@@ -1269,6 +1261,11 @@ const GATE_SECTIONS = {
     description: '校内勤工助学，按投入档位结算固定报酬。',
     actions: ['work']
   },
+  volunteer: {
+    title: '志愿活动',
+    description: '报名校内外的志愿活动。第一次会在南门集合前往海洋馆，之后参加常规志愿。',
+    actions: ['aquariumVolunteer']
+  },
   internship: {
     title: '实习求职',
     description: '先选岗位申请，再积累实习投入，达标后办理证明。',
@@ -1277,6 +1274,7 @@ const GATE_SECTIONS = {
 };
 const GATE_ICONS = {
   partTime: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M3 10h18"></path><path d="M16 14h2"></path></svg>',
+  volunteer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"></path><path d="M9 11h6"></path><path d="M12 8v6"></path></svg>',
   internship: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5h8v2"></path><path d="M3 12h18"></path></svg>'
 };
 function gateInternshipStatus() {
@@ -1296,13 +1294,20 @@ function gateInternshipStatus() {
   if (chain.positionId) return { label: '已申请', tone: 'is-active', detail: '等岗位回复' };
   return { label: '未开始', tone: 'is-locked', detail: '选一个够得着的岗位' };
 }
+function gateVolunteerStatus() {
+  const action = game.ACTIONS.aquariumVolunteer;
+  const used = state.counts.aquariumVolunteer || 0;
+  const met = game.npcCast.get(state, 'yuZhiwei');
+  if (used >= action.limit) return { label: '本学期已满', tone: 'is-locked', detail: met ? '余知微说下学期再一起' : '下次再报名' };
+  return { label: '本学期 ' + used + ' / ' + action.limit + ' 次', tone: 'is-active', detail: met ? '常规志愿，余知微会在南门带队' : '首次为海洋馆志愿，南门集合' };
+}
 function gateEntryMarkup(id) {
   const section = GATE_SECTIONS[id];
   const used = state.counts.work || 0;
   const summary = id === 'partTime'
     ? { label: used >= game.ACTIONS.work.limit ? '本学期已满' : '本学期 ' + used + ' / ' + game.ACTIONS.work.limit + ' 次',
         tone: used >= game.ACTIONS.work.limit ? 'is-locked' : 'is-active', detail: '固定报酬 100 / 200 / 300 元' }
-    : gateInternshipStatus();
+    : id === 'volunteer' ? gateVolunteerStatus() : gateInternshipStatus();
   return '<button type="button" class="gate-entry" data-gate-section="' + id + '">'
     + '<span class="gate-entry-icon" aria-hidden="true">' + GATE_ICONS[id] + '</span>'
     + '<span class="gate-entry-body"><span class="gate-entry-title">' + h(section.title) + '</span>'
@@ -1312,7 +1317,7 @@ function gateEntryMarkup(id) {
     + '</span><span class="gate-entry-arrow" aria-hidden="true">→</span></button>';
 }
 function gateHubMarkup() {
-  return gateEntryMarkup('partTime') + gateEntryMarkup('internship');
+  return gateEntryMarkup('partTime') + gateEntryMarkup('volunteer') + gateEntryMarkup('internship');
 }
 function gateSectionPanelMarkup(section, stepsMarkup) {
   return '<div class="gate-section-panel"><div class="gate-section-copy"><h3>' + h(section.title) + '</h3><p>' + h(section.description) + '</p></div>'
@@ -1368,9 +1373,20 @@ function bindActionAccordions() {
     });
   });
 }
+function actionCopy(id, action) {
+  if (id === 'aquariumVolunteer') {
+    const met = !!game.npcCast.get(state, 'yuZhiwei');
+    return {
+      title: met ? action.repeatTitle : action.firstTitle,
+      description: met ? action.repeatDescription : action.firstDescription
+    };
+  }
+  return { title: action.title, description: action.description };
+}
 function actionAccordionMarkup(id) {
   const practice = id === 'selfStudy';
   const action = practice ? game.ACTIONS[id] : game.getAction(state, id);
+  const copy = actionCopy(id, action);
   const profile = practice ? null : game.getActionInvestment(state, id);
   const amount = profile ? actionDraft(id) : undefined;
   const preview = profile && game.previewActionInvestment(state, id, amount);
@@ -1397,20 +1413,20 @@ function actionAccordionMarkup(id) {
   return '<details class="action-card action-accordion" data-action-id="' + id + '"' + (openActionCards.has(id) ? ' open' : '') + '>'
     + '<summary class="action-accordion-head">'
     + '<span class="action-accordion-icon" aria-hidden="true">' + ACTION_ICONS[actionCategory(id)] + '</span>'
-    + '<span class="action-accordion-copy"><b>' + h(action.title) + '</b><small>' + h(count) + '</small></span>'
+    + '<span class="action-accordion-copy"><b>' + h(copy.title) + '</b><small>' + h(count) + '</small></span>'
     + '<span class="action-accordion-state ' + (check.ok ? 'is-ready' : 'is-locked') + '">' + (check.ok ? '可安排' : '暂不可安排') + '</span>'
     + '<span class="action-accordion-back" aria-hidden="true">收起详情</span>'
     + '<span class="action-accordion-arrow" aria-hidden="true">›</span>'
     + '</summary>'
     + '<div class="action-accordion-body">'
     + positionLine + progressLine
-    + '<p>' + h(practice ? '做三道本学期课程的练习题。提交后结算学习进度，有错题可以看解析。' : profile ? profile.description : action.description) + '</p>'
+    + '<p>' + h(practice ? '做三道本学期课程的练习题。提交后结算学习进度，有错题可以看解析。' : profile ? profile.description : copy.description) + '</p>'
     + (action.backgroundBonus ? '<p class="background-bonus">背景特点：' + h(action.backgroundBonus) + '</p>' : '')
     + (profile ? investmentControls({ id }, profile, { amount }, 'action') : '')
     + '<div class="action-cost" id="investment-cost-action-' + id + '">' + h(costText) + '</div>'
     + incomeText
     + (action.hint ? '<p class="action-hint">' + h(action.hint) + '</p>' : '')
-    + '<button type="button" id="action-choice-' + id + '" data-action="' + id + '" data-revision="' + state.revision + '" ' + (!check.ok || uiLocked ? 'disabled' : '') + '>' + (practice || action.minigame ? '开始' : '确认') + h(action.title) + '</button>'
+    + '<button type="button" id="action-choice-' + id + '" data-action="' + id + '" data-revision="' + state.revision + '" ' + (!check.ok || uiLocked ? 'disabled' : '') + '>' + (practice || action.minigame ? '开始' : '确认') + h(copy.title) + '</button>'
     + studyReview + '<div class="action-reason" id="investment-reason-action-' + id + '">' + (check.ok ? '' : h(check.reason)) + '</div>'
     + '</div></details>';
 }
@@ -1465,37 +1481,68 @@ function renderRelationshipsPanel() {
     const name = id === 'linXia' ? '操场边的同学' : cast.profile(id).name;
     const met = id === 'zhouNing' && zhouIntroduced;
     const hint = ({ zhouNing: met ? '你们在阅览室交换过名字。一起看过错题后，可以主动找他聊天。' : '第一次在图书馆自主学习时相识。',
-      chenTeacher: '去逸夫楼认识陈老师。', linXia: '完成操场运动后，去操场看看长椅。' })[id];
+      chenTeacher: '去逸夫楼认识陈老师。', linXia: '完成操场运动后，去操场看看长椅。', yuZhiwei: '去南门报名志愿活动，首次集合时就能认识余知微。' })[id];
     return '<div class="relationship-empty"><b>' + h(name + (met ? ' · 见过一面' : ' · 尚未相识')) + '</b><p>' + h(hint) + '</p></div>';
   }));
   const names = [...ids, ...unknown].map(id => cast.introductionPending(state, id)?.alias || (id === 'linXia' && !ids.includes(id) ? '操场边的同学' : cast.profile(id).name));
   list.innerHTML = '<p class="relationship-quota">本学期共同活动 ' + cast.totalInteractions(state) + ' / 4（全人物共享；老师最多指导两次）</p>' + menuPages(cards, '选择人物', names);
 }
 function vnChoice(label, command, extra = {}, note = '', disabled = false) {
-  return { label, note, disabled: disabled || ((uiLocked || zhouRequest) && ['deepTalk', 'presentation', 'confirmActivity', 'acceptProposal', 'declineProposal', 'prompt'].includes(command)), attributes: { 'data-vn-ui': command, 'data-revision': state.revision, ...extra } };
+  return { label, note, disabled: disabled || ((uiLocked || zhouRequest) && ['deepTalk', 'presentation', 'confirmActivity', 'acceptProposal', 'declineProposal', 'confess', 'prompt'].includes(command)), attributes: { 'data-vn-ui': command, 'data-revision': state.revision, ...extra } };
 }
 function showVisualNovel(mode, title, speech, choices, options = {}) {
   const id=options.npcId || activeNpcId, cast=game.npcCast, p=cast.profile(id), person=cast.get(state,id), status=cast.status(state,id);
 
   const place=options.place || (zhouView.screen==='activity'?game.ACTIONS[zhouView.activity]?.place:activePlace) || status.lastPlace || p.place;
   const background = id === 'zhouNing' && place === 'library' ? LIBRARY_READING_ROOM : p.background;
+  const emotion = mode === 'relationship' ? game.characterAgent.latestChatEmotion(state, id) : null;
+  const portraitEmotion = id === 'chenTeacher' && mode === 'relationship' ? game.characterAgent.latestPortraitEmotion(state, id) : undefined;
+  const chenAction = id === 'chenTeacher'
+    ? (zhouView.screen === 'story'
+      ? 'notes'
+      : zhouView.screen === 'groups' && (place === 'yifu' || place === 'think') ? 'arms' : null)
+    : null;
+  const action = options.action || chenAction;
+  const portrait = id === 'chenTeacher' ? CampusCharacterScene.chenTeacherPortrait(place, emotion, action) : p.portrait;
   preloadPlaceAssets(place, 'high');
   preloadSceneBackground(background, 'high');
-  preloadSceneAssets([p.portrait, id === 'linXia' ? CampusCharacterScene.linXiaPortrait(place, null, 'neutral') : null], 'high');
+  const preloadPortrait = id === 'chenTeacher' ? portrait
+    : id === 'linXia' ? CampusCharacterScene.linXiaPortrait(place, null, 'neutral')
+      : CampusCharacterScene.portraitAtPlace(p, place);
+  preloadSceneAssets([portrait, preloadPortrait], 'high');
   const visibleChoices = options.studyReview && uiLocked ? choices.map(choice => ({ ...choice, disabled: true })) : choices;
   const round = mode === 'relationship' ? state.npcConversation : null;
   const messages = game.characterAgent.conversation(state, id, round?.fromRevision);
   const oldConversation=$('#vnConversation');
   const oldScroll=oldConversation?.dataset?.npcId===id?{top:oldConversation.scrollTop,key:oldConversation.dataset.lastKey}:null;
   const body=CampusCharacterScene.render({profile:p,background,studyReview:options.studyReview,met:!!person,familiarity:person?.familiarity||0,stage:person?game.relationshipRules.stage(person.familiarity).label:options.stage||'初次见面',place:round?.place||place,location:(game.PLACES[place]?.title||'校园里')+' · 与'+p.name,
-    emotion: mode === 'relationship' && id === 'linXia' ? game.characterAgent.latestChatEmotion(state, id) : null,
+    emotion, portraitEmotion, action,
     abilities:cast.abilities(state,id),status:status.moodLabel+' · '+status.energyLabel,profileOpen:zhouView.profileOpen,goal:person?.story||person?.presentation?'继续自己的校园安排，也关心你的近况。':p.goal,
     memories:person?person.memories.map(key=>cast.MEMORIES[key]).filter(Boolean):[],speech:game.characterAgent.dialogueText(speech),choices:visibleChoices,canClose:options.canClose??mode!=='event',choiceTitle:options.choiceTitle,
     typingReply: mode === 'relationship' && typingReply?.npcId === id ? typingReply : null,
     chat:mode==='relationship',busy:!!zhouRequest||uiLocked,inputLocked:!!round?.pendingFarewell,draft:zhouChatDraft,historyOpen:zhouHistoryOpen,messages,historySections:zhouHistoryOpen ? game.characterAgent.historySections(state, id) : null,pendingText:zhouRequest?.npcId===id?zhouRequest.text:'',waiting:zhouRequest?.npcId===id,
     detail:options.detail||('时间 '+state.time+' · 精力 '+state.energy+' · 钱包 '+state.money+' 元。全人物共同活动 '+cast.totalInteractions(state)+'/4。')});
+  const oldCharacter=$('#dialogBody .vn-character');
+  const oldPortrait=oldCharacter?.querySelector('.vn-character-portrait')?.getAttribute('src');
+  const oldBackground=$('#dialogBody .vn-background');
+  const oldBackgroundSrc=oldBackground&&typeof oldBackground.getAttribute==='function'?oldBackground.getAttribute('src'):null;
   lastVisualNovel={mode,title,speech,choices,options:{...options,npcId:id}};
   showDialog(mode,title,body,options.footerButtons||[],true);
+  if(oldBackground&&oldBackgroundSrc===background){
+    const nextBackground=$('#dialogBody .vn-background');
+    if(nextBackground&&typeof nextBackground.replaceWith==='function') nextBackground.replaceWith(oldBackground);
+  }
+  if(oldCharacter&&oldPortrait===portrait){
+    const nextCharacter=$('#dialogBody .vn-character');
+    if(nextCharacter&&(oldCharacter.getAttribute('data-npc-id')||'')===(nextCharacter.getAttribute('data-npc-id')||'')){
+      for(const attribute of ['data-emotion','data-outfit','data-npc-id']){
+        const value=nextCharacter.getAttribute(attribute);
+        if(value===null)oldCharacter.removeAttribute(attribute);
+        else oldCharacter.setAttribute(attribute,value);
+      }
+      nextCharacter.replaceWith(oldCharacter);
+    }
+  }
   if (options.studyReview) $('#vnStudyReview')?.focus({ preventScroll: true });
   const conversation=$('#vnConversation');
   if(mode==='relationship'&&conversation&&typeof conversation.scrollHeight==='number')conversation.scrollTop=oldScroll&&oldScroll.key===conversation.dataset.lastKey?oldScroll.top:conversation.scrollHeight;
@@ -1543,7 +1590,7 @@ function showZhouNing(options={}) {
   const familiar=game.npcCast.get(state,id)?.familiarity||0;
   // 相识度跌破 80 后不再保留直接挑选活动的界面；正在答复的邀请不受影响。
   if(!saved.proposal&&familiar<80&&['groups','activities','activity'].includes(zhouView.screen))zhouView.screen='home';
-  let speech = zhouView.text || game.characterAgent.conversation(state, id, round.fromRevision).findLast(item => item.role === 'assistant')?.content || '',
+  let speech = zhouView.text || game.characterAgent.conversation(state, id, round.fromRevision).findLast(item => item.role === 'assistant')?.content || (id === 'yuZhiwei' ? cast.dialogue(state, id) : ''),
     choices, detail, choiceTitle = '你想怎么回应？';
   if (round.pendingFarewell) {
     choiceTitle = '要结束这轮对话吗？';
@@ -1587,9 +1634,10 @@ function showZhouNing(options={}) {
     const storyReady=game.npcStoryAvailability(state,id);
     if(storyReady.ok){
       const storyHere=game.npcStoryAvailability(state,id,{place:round.place});
-      const label=id==='zhouNing'?'陪你练习课程展示':id==='chenTeacher'?'一起复盘一次方案':'陪林夏练习接力配合';
+      const label=p.storyLabel;
       choices.push(vnChoice(label,'story',{},storyHere.ok?'':storyHere.reason,!storyHere.ok));
     }
+    if (game.npcRomanceAvailability(state,id).ok) choices.push(vnChoice('把心意说明白','confess',{},'说清楚以后，关系会进入交往状态。'));
     detail=familiar>=80?'可以自由聊天，也可以直接选这里的共同活动。聊天不扣资源；活动需你确认后开始。':familiar<30?'刚认识不久，先在对话里聊聊彼此吧。聊天不扣资源。':'可以自由聊天；想一起做事时，在对话里明确邀请对方。聊天不扣资源。';
   }
   if (zhouRequest) detail = zhouRequest.retryNotice || p.name + '正在回复，稍等一下……';
@@ -1603,6 +1651,12 @@ function showDirectLeave() {
   showDialog('npcDirectLeave', '直接离开？', '<p>你会先离开' + h(name) + '，相识度扣 2 点（最低降到 0）。</p>',
     [{ id: 'npcDirectLeave', text: '直接离开' }, { id: 'resume', text: '继续对话', secondary: true }]);
 }
+function leaveVisualNovel(callback) {
+  const scene = $('#dialogBody .vn-scene');
+  if (!scene || typeof requestAnimationFrame !== 'function') { callback(); return; }
+  scene.classList.add('is-leaving');
+  setTimeout(callback, 180);
+}
 function settleFarewell(choice) {
   const round = state?.npcConversation;
   if (!round || !runCommand('endNpcConversation', { conversationId: round.id, choice }, state.revision)) return;
@@ -1614,7 +1668,7 @@ function settleFarewell(choice) {
   zhouChatDraft = '';
   zhouChatNotice = '';
   acknowledgedResultRevision = state.revision;
-  resumePhase();
+  leaveVisualNovel(resumePhase);
 }
 function finishTypingReply() {
   if (!typingReply) return;
@@ -1805,7 +1859,8 @@ function showNpcMeetIntro() {
   const background = PLACE_ART[place];
   const portrait = profile.id === 'linXia' && place
     ? CampusCharacterScene.linXiaPortrait(place, null, 'happy-mild')
-    : profile.portrait;
+    : profile.id === 'chenTeacher' ? CampusCharacterScene.chenTeacherPortrait(place, null)
+      : CampusCharacterScene.portraitAtPlace(profile, place);
   preloadPlaceAssets(place, 'high');
   preloadSceneAssets([background, portrait], 'high');
   showDialog('npcMeetIntro', scene.placeLabel || '操场边', CampusCharacterScene.renderMeeting({
@@ -1906,8 +1961,18 @@ function startBasketball(options = {}) {
       onFinish: finishBasketball
     });
     basketballCompanion = companion ? { companionId: companion, characterVersion: 2, revision: state.revision, ...(options.agentProposalRevision !== undefined ? { agentProposalRevision: options.agentProposalRevision } : {}) } : null;
-    if ($('#basketballCompanionNotice')) $('#basketballCompanionNotice').hidden = !companion;
-    if (companion) { $('#basketballCompanionNotice').textContent=game.npcCast.profile(companion).name+'与你一起打球。完成后结算一次共同活动。'; dialog.close(); }
+    const companionNotice = $('#basketballCompanionNotice');
+    if (companionNotice) {
+      companionNotice.hidden = !companion;
+      if (companion) {
+        const profile = game.npcCast.profile(companion);
+        const image = companionNotice.querySelector('img');
+        image.hidden = companion !== 'zhouNing';
+        if (!image.hidden) image.src = CampusCharacterScene.portraitAtPlace(profile, 'track');
+        companionNotice.querySelector('span').textContent = profile.name + '与你一起打球。完成后结算一次共同活动。';
+      }
+    }
+    if (companion) dialog.close();
     if (basketballDialog && !basketballDialog.open) basketballDialog.showModal();
     basketballSession.start();
     renderBasketballHud({ hits: 0, score: 0, timeLeft: game.BASKETBALL.durationMs });
@@ -2174,21 +2239,6 @@ function closePlace() {
   if (!dialog.open) lastHotspot?.focus();
   if (!dialog.open) setTimeout(maybeShowEndTermCoach, 220);
 }
-function renderNpcLayer() {
-  const layer = $('#npcLayer');
-  if (!layer) return;
-  const ids = state ? Object.keys(NPC_MAP_POSITIONS).filter(id => game.npcCast.get(state, id)) : [];
-  const key = ids.join(',');
-  if (key === renderedMapNpcIds) return;
-  renderedMapNpcIds = key;
-  layer.innerHTML = ids.map((id) => {
-    const { name } = game.npcCast.profile(id);
-    const [x, y] = NPC_MAP_POSITIONS[id];
-    return '<button type="button" class="npc-figure" data-npc-id="' + id + '" style="--npc-marker-x:' + x + '%;--npc-marker-y:' + y + '%" aria-label="前往' + h(game.PLACES[game.npcCast.profile(id).place].title) + '找' + h(name) + '">'
-      + NPC_MAP_ICON + '<span class="npc-label">' + h(name) + ' · 已认识</span></button>';
-  }).join('');
-}
-
 function animalClock() {
   return (developerPaused ? developerPauseStarted : Date.now()) - developerAnimalOffset;
 }
@@ -2809,7 +2859,7 @@ function runCommand(operation, id, expectedRevision, eventInstanceId, investment
   if (operation === 'attachNpcToEvent') options.npcCastVersion = 2;
   if(operation==='submitEventChoice'&&state.relationships?.eventCompanion?.instanceId===state.pendingEvent?.instanceId)options.companionId=state.relationships.eventCompanion.npcId;
   if (operation === 'submitEventChoice' && id !== game.SICK_LEAVE_ID && game.characterAgent.read(state).cameo?.instanceId === state.pendingEvent?.instanceId) options.zhouCameo = true;
-  const result = ['executeAction', 'purchaseGrowth', 'chooseBudget', 'setTargetPosition', 'completeBasketball', 'submitLibraryStudy', 'finishLibraryStudy', 'submitEventChoice', 'chooseEnding', 'interactWithAnimal', 'selectCourses', 'updateExamAnswers', 'submitExam', 'interactWithZhouNing', 'recordZhouNingDialogue', 'resolveZhouNingProposal','recordNpcDialogue','resolveNpcProposal','runNpcStory','attachNpcToEvent','beginNpcConversation','endNpcConversation'].includes(operation) ? game[operation](state, id, options) : game[operation](state, options);
+  const result = ['executeAction', 'purchaseGrowth', 'chooseBudget', 'setTargetPosition', 'completeBasketball', 'submitLibraryStudy', 'finishLibraryStudy', 'submitEventChoice', 'chooseEnding', 'interactWithAnimal', 'selectCourses', 'updateExamAnswers', 'submitExam', 'interactWithZhouNing', 'recordZhouNingDialogue', 'resolveZhouNingProposal','recordNpcDialogue','resolveNpcProposal','runNpcStory','confessNpc','attachNpcToEvent','beginNpcConversation','endNpcConversation'].includes(operation) ? game[operation](state, id, options) : game[operation](state, options);
   if (!result.ok) {
     developerPanel?.record(operation, developerBefore, state, result.reason);
     failures.push({ operation, id: id || null, reason: result.reason, state: game.stateBrief(state), expectedRevision: options.expectedRevision });
@@ -3004,9 +3054,10 @@ function showStartMenu() {
 
 const SCENE_BACKGROUND_ASSETS = [
   'assets/scenes/campus-afternoon-v1-20261125.webp',
-  'assets/characters/zhou-ning-casual-v1-20261125.webp',
-  'assets/characters/chen-teacher-casual-v1-20261125.webp',
+  game.npcCast.profile('zhouNing').portrait,
+  'assets/characters/chen-teacher-formal/calm.webp',
   'assets/characters/lin-xia-sports-v1-20261125.webp',
+  game.npcCast.profile('yuZhiwei').portrait,
   'assets/animals/fengye-20261124.webp',
   'assets/animals/minghu-20261124.webp',
   ...(animals ? [animals.CAT_MAP_ATLAS, animals.appearance('goose').atlas] : [])
@@ -3020,11 +3071,17 @@ for (const directory of ['assets/characters/lin-xia-black-sport/', 'assets/chara
     NPC_LIN_XIA_ASSETS.push(directory + pose + '-mild.webp', directory + pose + '.webp', directory + pose + '-strong.webp');
   }
 }
+const NPC_CHEN_TEACHER_ASSETS = [];
+for (const outfit of ['formal', 'casual', 'vest']) {
+  for (const pose of ['calm', 'focus', 'gentle', 'approve', 'relieved', 'happy', 'amused', 'worried', 'thinking', 'curious', 'serious', 'apologetic']) {
+    NPC_CHEN_TEACHER_ASSETS.push('assets/characters/chen-teacher-' + outfit + '/' + pose + '.webp');
+  }
+}
 const NPC_MEETING_ASSETS = [
   ...NPC_PLACE_ASSETS,
   LIBRARY_READING_ROOM,
   'assets/characters/zhou-ning-casual-v1-20261125.webp',
-  'assets/characters/chen-teacher-casual-v1-20261125.webp',
+  ...NPC_CHEN_TEACHER_ASSETS,
   ...NPC_LIN_XIA_ASSETS
 ];
 
@@ -3195,9 +3252,11 @@ function positionCoach() {
   const gap = 14;
   const above = rect.top > bubbleRect.height + gap + 12;
   const top = above ? rect.top - bubbleRect.height - gap : rect.bottom + gap;
-  const left = Math.max(12, Math.min(rect.left + rect.width / 2 - bubbleRect.width / 2, window.innerWidth - bubbleRect.width - 12));
+  const targetX = rect.left + rect.width / 2;
+  const left = Math.max(12, Math.min(targetX - bubbleRect.width / 2, window.innerWidth - bubbleRect.width - 12));
   bubble.style.left = left + 'px';
   bubble.style.top = Math.max(12, Math.min(top, window.innerHeight - bubbleRect.height - 12)) + 'px';
+  bubble.style.setProperty('--coach-arrow-x', (targetX - left - bubble.clientLeft) + 'px');
   bubble.classList.toggle('is-above', above);
   bubble.classList.toggle('is-below', !above);
 }
@@ -3488,10 +3547,13 @@ function showEvent() {
     : h(event.trigger) + '。剩余时间 ' + state.time + ' · 精力 ' + state.energy + ' · 钱包 ' + state.money + ' 元。';
   const bound=state.relationships?.eventCompanion, cameo=bound?.instanceId===pending.instanceId?bound:null, p=cameo&&game.npcCast.profile(cameo.npcId);
   const cameoPlace=p?(state.npcConversation?.place||game.npcCast.status(state,p.id).lastPlace||p.place):null;
-  const cameoPortrait=p&&p.id==='linXia'?CampusCharacterScene.linXiaPortrait(cameoPlace,null,'happy-mild'):p?.portrait;
+  const scenePlaces = { drama: 'auditorium', ginkgo: 'ginkgo', yuZhiweiDate: 'ginkgo', yuZhiweiConfession: 'activity', aquariumVolunteerMeet: 'gate' };
+  const eventPlace = scenePlaces[pending.id] || cameoPlace;
+  const cameoPortrait = p && (p.id === 'linXia' ? CampusCharacterScene.linXiaPortrait(eventPlace,null,'happy-mild') : CampusCharacterScene.portraitAtPlace(p,eventPlace));
+  const eventPortrait = ['aquariumVolunteerMeet','yuZhiweiConfession','yuZhiweiDate'].includes(pending.id) ? CampusCharacterScene.portraitAtPlace(game.npcCast.profile('yuZhiwei'), eventPlace) : null;
   const helpers=game.npcCast.known(state).filter(id=>game.npcEventAvailability(state,id).ok);
   const cameoBody=cameo?'<div class="zhou-event-cameo"><img src="'+cameoPortrait+'" alt="'+h(p.name)+'"><div><b>'+h(p.name)+'在你身边</b><p>'+h(cameo.say)+'</p></div></div>':helpers.length?'<div class="event-helper"><p>也可以请认识的人一起参与：</p>'+helpers.map(id=>'<button type="button" data-event-npc="'+id+'" data-instance="'+pending.instanceId+'" data-revision="'+state.revision+'">联系'+h(game.npcCast.profile(id).name)+'</button>').join('')+'</div>':'';
-  showDialog('event', event.title, '<div class="event-intro"><p>' + h(event.description) + '</p>' + cameoBody + '<p class="dialog-note">' + note + '</p></div>'
+  showDialog('event', event.title, '<div class="event-intro"><p>' + h(event.description) + '</p>' + (eventPortrait ? '<div class="zhou-event-cameo"><img src="' + h(eventPortrait) + '" alt="余知微"></div>' : '') + cameoBody + '<p class="dialog-note">' + note + '</p></div>'
     + '<div class="event-selector">' + optionNav + '<div class="event-choice-list">' + choices + '</div></div>');
 }
 const INVESTMENT_OUTCOMES = { setback: '发挥失常', limited: '收获有限', steady: '有所收获', good: '状态出色', surprise: '意外收获' };
@@ -4309,6 +4371,11 @@ $('#dialogBody').addEventListener('click', (event) => {
     }
     if (command === 'prompt') { sendZhouChat(button.dataset.vnPrompt); return; }
     if (command === 'acceptProposal' || command === 'declineProposal') { answerZhouProposal(command === 'acceptProposal' ? 'accept' : 'decline', button.dataset.proposalRevision); return; }
+    if (command === 'confess') {
+      const result = runCommand('confessNpc', { npcId: activeNpcId }, state.revision);
+      if (result) { showToast('你和' + game.npcCast.profile(activeNpcId).name + '开始交往。'); showZhouNing({ preserve: true }); }
+      return;
+    }
     if (command === 'save') { showSave(); return; }
     if (command === 'close') {
       if (dialogMode === 'relationship') showDirectLeave();
@@ -4431,7 +4498,16 @@ $('#dialogBody').addEventListener('click', (event) => {
     $('#actionFeedback').textContent = feedback;
     if (state.phase === 'ended') { saveCurrent(true); showResult(); }
     else if (result.entry.investment) showEventResult(result.entry);
-    else if (result.entry.relationship) showRelationshipResult(result.entry);
+    else if (result.entry.relationship) {
+      if (pending.id === 'aquariumVolunteerMeet' && result.entry.relationship.characterId === 'yuZhiwei') {
+        const opening = game.npcCast.profile('yuZhiwei').firstChat;
+        setTimeout(() => {
+          if (state?.phase === 'playing' && !state.npcConversation && !state.pendingEvent && game.npcCast.get(state, 'yuZhiwei')) {
+            showCharacter('yuZhiwei', { text: opening });
+          }
+        }, 320);
+      } else showRelationshipResult(result.entry);
+    }
     else if (state.phase === 'eventPending') { showEvent(); $('#dialogNotice').textContent = feedback; }
     else if (pending.id === 'zhouNingPresentation') { showZhouNing({ text: '好，我们改天再安排。今天也可以聊点别的。' }); }
     else if (needsCourseSelection()) { showCourseSelection(); $('#dialogNotice').textContent = feedback; }
@@ -4523,7 +4599,6 @@ $('#dialogButtons').addEventListener('click', (event) => {
     clearSeasonEffects();
     audio?.stopBgm();
     state = null;
-    renderNpcLayer();
     renderGrowth();
     eventDrafts.clear();
     actionDrafts.clear();
@@ -4547,10 +4622,6 @@ function visitCharacterPlace(id) {
 $('#relationshipList')?.addEventListener('click', event => {
   const button = event.target.closest('[data-character-guide]');
   if (button) visitCharacterPlace(button.dataset.characterGuide);
-});
-$('#npcLayer')?.addEventListener('click', event => {
-  const button = event.target.closest('[data-npc-id]');
-  if (button && Object.hasOwn(NPC_MAP_POSITIONS, button.dataset.npcId)) visitCharacterPlace(button.dataset.npcId);
 });
 function bindAnimalDialogControls() {
   $('#catArchiveActions')?.addEventListener('click', (event) => {
@@ -4969,7 +5040,7 @@ if (typeof CampusDeveloperPanel !== 'undefined') {
     resetSeasonTracking(); resetAnimalSystem();
     if (dialog.open) dialog.close();
     if (state) { hideStartMenu(); renderState(); if (resume) resumePhase(); }
-    else { renderNpcLayer(); showStartMenu(); }
+    else showStartMenu();
     const drawer = $('#developerPanel');
     if (drawer.open) { drawer.close(); drawer.showModal(); }
   }

@@ -24,14 +24,14 @@
       if (person && cast.introductionPending(state, id)) continue;
       let kind = person ? event ? 'cameo' : 'proactive' : 'meet';
       if (!person) {
-        if (id === 'zhouNing' || saved.intros >= 2) continue;
+        if (p.meetViaEvent || id === 'zhouNing' || saved.intros >= 2) continue;
         if (id === 'chenTeacher' && !(last.action === 'applyProject' || last.action === 'projectWork' || event && ['projectOffer', 'projectReview', 'contest1', 'contest2'].includes(event.id))) continue;
         if (id === 'linXia' && !(group(last.action) === 'sport' || event?.id === 'sportsMeet')) continue;
         if (event && !p.events.includes(event.id)) continue;
       } else {
         if (saved.invitations >= 2 || serial - saved.lastAction < 2 || Object.values(rules.read(state).people || {}).some(value => value.agent?.proposal) || rules.read(state).zhouNing?.agent?.proposal) continue;
         if(event && (!p.events.includes(event.id)||!choices.some(item=>item.id==='joinEvent')) || !event && !choices.length)continue;
-        if (id === 'chenTeacher' && !['yifu', 'think', 'library', 'auditorium'].includes(place)) continue;
+        if (id === 'chenTeacher' && !['yifu', 'think', 'library', 'auditorium', 'gate', 'activity'].includes(place)) continue;
         if (cast.life(state, id).energy < 10 && id === 'chenTeacher') continue;
       }
       const total = recent.reduce((sum, _, index) => sum + 0.65 ** index, 0);

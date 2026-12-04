@@ -5,6 +5,7 @@ const { mkdirSync } = require('node:fs');
 const path = require('node:path');
 
 const minute = 60000, day = 1440 * minute;
+const callsPerMinute = 5, saturatedMinutesForBan = 15;
 const sessionAge = 30 * day;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const denied = (status, error) => ({ status, error });
@@ -81,14 +82,25 @@ function openAccounts(file, clock = Date.now) {
       const account = identify(token);
       if (account.error) return account;
       const now = clock();
-      // 按北京时间自然日计数；滚动分钟在跨午夜时仍然连续。
-      const today = Math.floor((now + 8 * 3600000) / day) * day - 8 * 3600000;
-      query('DELETE FROM usage WHERE at < ?').run(Math.min(today, now - minute));
+      // 限流使用滚动 60 秒，连续满额按钟表分钟分组，留足最近 15 组。
+      const firstMinute = Math.floor(now / minute) * minute - (saturatedMinutesForBan - 1) * minute;
+      query('DELETE FROM usage WHERE at < ?').run(firstMinute);
       const count = query('SELECT count(*) AS n FROM usage WHERE account=? AND at>?').get(account.id, now - minute).n;
-      const daily = query('SELECT count(*) AS n FROM usage WHERE account=? AND at>=?').get(account.id, today).n;
-      const project = query('SELECT count(*) AS n FROM usage WHERE at>=?').get(today).n;
-      if (count >= 5 || daily >= 20 || project >= 500) return limited();
+      if (count >= callsPerMinute) return limited();
       query('INSERT INTO usage VALUES(?,?)').run(account.id, now);
+      if (count + 1 === callsPerMinute) {
+        const fullMinutes = query(`
+          SELECT count(*) AS n FROM (
+            SELECT 1 FROM usage WHERE account=? AND at BETWEEN ? AND ?
+              AND at>coalesce((SELECT max(at) FROM audit WHERE account=? AND reason='管理员解封'), -1)
+            GROUP BY CAST(at / ? AS INTEGER) HAVING count(*)>=?
+          )
+        `).get(account.id, firstMinute, now, account.id, minute, callsPerMinute).n;
+        if (fullMinutes === saturatedMinutesForBan) {
+          query('UPDATE accounts SET banned_until=? WHERE id=?').run(now + day, account.id);
+          log(account.id, '连续15分钟用满在线对话额度，暂停24小时');
+        }
+      }
       return account;
     });
   }
