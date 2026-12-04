@@ -31,7 +31,7 @@
       } else {
         if (saved.invitations >= 2 || serial - saved.lastAction < 2 || Object.values(rules.read(state).people || {}).some(value => value.agent?.proposal) || rules.read(state).zhouNing?.agent?.proposal) continue;
         if(event && (!p.events.includes(event.id)||!choices.some(item=>item.id==='joinEvent')) || !event && !choices.length)continue;
-        if (id === 'chenTeacher' && !['yifu', 'think', 'library', 'auditorium'].includes(place)) continue;
+        if (id === 'chenTeacher' && !['yifu', 'think', 'library', 'auditorium', 'gate', 'activity'].includes(place)) continue;
         if (cast.life(state, id).energy < 10 && id === 'chenTeacher') continue;
       }
       const total = recent.reduce((sum, _, index) => sum + 0.65 ** index, 0);

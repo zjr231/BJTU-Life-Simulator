@@ -67,6 +67,27 @@ test('正式对话对三个 NPC 都要求输出道别与情绪指令', () => {
   }
 });
 
+test('陈老师的在线提示词包含全部教师情绪词表', () => {
+  const npcId = 'chenTeacher';
+  const state = cast.meet(game.createGame({ seed: 'teacher-emotions-prompt' }), npcId);
+  const prompt = agent.messages(state, '老师，这个方案我想听听您的意见。', [], null, npcId)
+    .map(row => row.content).join('');
+  for (const label of ['温和', '赞许', '专注', '思索', '歉意', '疲惫', '逗乐', '难过', '害羞']) {
+    assert.match(prompt, new RegExp(label));
+  }
+  assert.match(prompt, /不要主动把话题拉回项目/);
+  assert.match(prompt, /保持老师的稳/);
+  assert.match(prompt, /不必每句追问/);
+});
+
+test('陈老师本地回退不会一开口就提项目', () => {
+  const state = cast.meet(game.createGame({ seed: 'chen-greeting' }), 'chenTeacher');
+  const proactive = agent.fallback(state, '', [], { kind: 'proactive' }, 'chenTeacher', 'yifu');
+  assert.ok(proactive);
+  assert.doesNotMatch(proactive.say, /项目/);
+  assert.doesNotMatch(cast.profile('chenTeacher').firstGreeting, /项目/);
+});
+
 test('玩家身份资料按 NPC 听到的自述派生，姓名与称呼分开维护', () => {
   const npcId = 'linXia';
   const initial = cast.meet(game.createGame({ seed: 'player-identity' }), npcId);

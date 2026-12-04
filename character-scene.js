@@ -12,46 +12,41 @@
     yifu: 'assets/characters/lin-xia-campus/'
   };
   const DEFAULT_OUTFIT_DIRECTORY = 'assets/characters/lin-xia-campus/';
-  // 陈老师按地点换装：正装在办公室/思源楼，便装在图书馆/礼堂/校门/活动。
-  // 动作目录按“情绪选动作”的方式组织：担忧时拿资料、严肃时抱臂、为难时撑伞等。
+  // 陈老师按地点换装，按真实情绪选 12 个姿势之一。
   const CHEN_TEACHER_OUTFITS = {
     yifu: 'formal',
     think: 'formal',
     library: 'casual',
-    auditorium: 'casual',
+    auditorium: 'formal',
     gate: 'casual',
-    activity: 'casual'
+    activity: 'vest'
   };
-  const CHEN_TEACHER_DEFAULT_ACTIONS = {
-    yifu: 'folder', think: 'tea', library: 'folder',
-    auditorium: 'notes', gate: 'umbrella', activity: 'thumbs-up'
-  };
-  const CHEN_TEACHER_AVAILABLE_ACTIONS = {
-    formal: ['folder', 'tea', 'notes', 'arms', 'tablet', 'thumbs-up'],
-    casual: ['folder', 'notes', 'briefcase', 'umbrella', 'phone', 'explain', 'thumbs-up']
-  };
-  const CHEN_TEACHER_EMOTION_ACTIONS = {
-    formal: { warm: 'tea', concern: 'notes', serious: 'arms', troubled: 'arms', curious: 'tablet' },
-    casual: { warm: 'thumbs-up', concern: 'phone', serious: 'briefcase', troubled: 'umbrella', curious: 'explain' }
+  const CHEN_TEACHER_EMOTION_POSES = {
+    calm: [],
+    focus: ['专注'],
+    gentle: ['温和'],
+    approve: ['赞许'],
+    relieved: ['释然', '安心'],
+    happy: ['开心', '欣慰', '自豪', '感激', '感动', '期待'],
+    amused: ['逗乐'],
+    worried: ['担忧', '紧张', '后怕'],
+    thinking: ['思索'],
+    curious: ['好奇', '疑惑', '惊讶'],
+    serious: ['失望', '难过', '懊恼', '委屈', '烦躁', '恼火'],
+    apologetic: ['为难', '歉意', '疲惫', '内疚', '遗憾', '不自在', '害羞']
   };
   function chenTeacherOutfitName(place) {
     return CHEN_TEACHER_OUTFITS[place] || 'formal';
   }
-  function chenTeacherSelection(place, action, emotion) {
-    const outfit = chenTeacherOutfitName(place);
-    const available = CHEN_TEACHER_AVAILABLE_ACTIONS[outfit];
-    let chosen = action && available.includes(action) ? action : null;
-    if (!chosen) {
-      const emotional = CHEN_TEACHER_EMOTION_ACTIONS[outfit][emotionClass(emotion)];
-      if (emotional && available.includes(emotional)) chosen = emotional;
+  function chenEmotionPose(emotion) {
+    if (!Array.isArray(emotion)) return null;
+    let primary = null;
+    for (const [label, intensity] of emotion) {
+      const pose = Object.keys(CHEN_TEACHER_EMOTION_POSES).find(key => CHEN_TEACHER_EMOTION_POSES[key].includes(label));
+      // 与相识度结算一致：两种情绪取强度较高的一项，强度相同取靠前的一项。
+      if (pose && Object.hasOwn(POSE_SUFFIX, intensity) && (!primary || intensity > primary.intensity)) primary = { pose, intensity };
     }
-    if (!chosen) chosen = CHEN_TEACHER_DEFAULT_ACTIONS[place] || 'folder';
-    if (!available.includes(chosen)) chosen = 'folder';
-    return { outfit, action: chosen };
-  }
-  function chenTeacherDirectory(place, action, emotion) {
-    const selection = chenTeacherSelection(place, action, emotion);
-    return 'assets/characters/chen-teacher-' + selection.outfit + '/' + selection.action + '/';
+    return primary ? primary.pose : null;
   }
   const EMOTION_POSES = {
     happy: ['开心', '逗乐', '自豪', '期待'],
@@ -76,12 +71,12 @@
     const directory = Object.hasOwn(OUTFIT_DIRECTORIES, place) ? OUTFIT_DIRECTORIES[place] : DEFAULT_OUTFIT_DIRECTORY;
     return directory + (emotionPose(emotion, EMOTION_POSES) || fallbackPose) + '.webp';
   }
-  function chenTeacherPortrait(place, emotion, action) {
-    const file = emotionClass(emotion) === 'warm' ? 'warm' : 'neutral';
-    return chenTeacherDirectory(place, action, emotion) + file + '.webp';
+  function chenTeacherPortrait(place, emotion) {
+    const outfit = chenTeacherOutfitName(place);
+    return 'assets/characters/chen-teacher-' + outfit + '/' + (chenEmotionPose(emotion) || 'calm') + '.webp';
   }
-  function chenTeacherOutfit(place, action, emotion) {
-    return chenTeacherDirectory(place, action, emotion);
+  function chenTeacherOutfit(place) {
+    return 'assets/characters/chen-teacher-' + chenTeacherOutfitName(place) + '/';
   }
   function portraitAtPlace(profile, place) {
     const portraits = profile.portraitsByPlace;
@@ -91,9 +86,9 @@
   function emotionLabelClass(label) {
     if (['开心', '逗乐', '欣慰', '自豪', '释然', '安心', '感激', '感动', '期待', '温和', '赞许'].includes(label)) return 'warm';
     if (['担忧', '紧张', '后怕', '思索'].includes(label)) return 'concern';
-    if (['好奇', '疑惑'].includes(label)) return 'curious';
-    if (['失望', '难过', '懊恼', '委屈', '烦躁', '恼火', '不自在'].includes(label)) return 'serious';
-    if (['为难', '歉意', '疲惫', '内疚', '遗憾'].includes(label)) return 'troubled';
+    if (['好奇', '疑惑', '惊讶'].includes(label)) return 'curious';
+    if (['失望', '难过', '懊恼', '委屈', '烦躁', '恼火'].includes(label)) return 'serious';
+    if (['为难', '歉意', '疲惫', '内疚', '遗憾', '不自在', '害羞'].includes(label)) return 'troubled';
     return null;
   }
   function emotionClass(value) {
@@ -108,9 +103,9 @@
     }
     return best?.cls || 'neutral';
   }
-  function emotionText(value) {
+  function emotionText(value, showStrength = true) {
     if (Array.isArray(value)) {
-      return value.map(([label, strength]) => label + '·' + ({ 1: '轻微', 2: '明显', 3: '强烈' }[strength] || '')).join('、');
+      return value.map(([label, strength]) => label + (showStrength ? '·' + ({ 1: '轻微', 2: '明显', 3: '强烈' }[strength] || '') : '')).join('、');
     }
     return value === '无明显波动' ? '平静' : '';
   }
@@ -129,14 +124,15 @@
     if (view.chat && view.speech && !alreadySpoken) {
       messages.push({ role: 'assistant', content: view.speech, key: 'current:' + view.speech });
     }
-    const sceneEmotion = view.chat && alreadySpoken ? view.emotion : null;
-    const chenSelection = view.profile.id === 'chenTeacher' ? chenTeacherSelection(view.place, view.action, sceneEmotion) : null;
+    const sceneEmotion = view.chat ? view.emotion : null;
+    const portraitEmotion = view.chat && view.portraitEmotion !== undefined ? view.portraitEmotion : sceneEmotion;
+    const chenOutfit = view.profile.id === 'chenTeacher' ? chenTeacherOutfitName(view.place) : null;
     const portrait = view.profile.id === 'linXia' && view.place
       ? linXiaPortrait(view.place, sceneEmotion, view.chat ? 'neutral' : 'happy-mild')
       : view.profile.id === 'chenTeacher'
-        ? chenTeacherPortrait(view.place, sceneEmotion, view.action)
+        ? chenTeacherPortrait(view.place, portraitEmotion)
         : portraitAtPlace(view.profile, view.place);
-    const feeling = emotionText(view.emotion);
+    const feeling = emotionText(view.emotion, view.profile.id !== 'chenTeacher');
     if (view.pendingText) messages.push({ role: 'user', content: view.pendingText, key: 'pending:' + view.pendingText });
     const messageText = item => item.role === 'assistant' && view.typingReply && item.key === view.typingReply.key
       ? '<span class="vn-sr-only">' + h(item.content) + '</span><span id="vnTypingText" aria-hidden="true">' + h(view.typingReply.visible) + '</span>'
@@ -158,7 +154,7 @@
     const dossier = view.profileOpen ? '<section class="vn-dossier" aria-label="' + name + '的人物资料"><h3>' + name + ' · ' + identity + '</h3><p>' + h(view.profile.description) + '</p><dl>' + abilityRow + '<dt>喜欢</dt><dd>' + h(view.profile.preference) + '</dd><dt>擅长</dt><dd>' + h(view.profile.strength) + '</dd><dt>最近的目标</dt><dd>' + h(view.goal) + '</dd><dt>生活状态</dt><dd>' + h(view.status) + '</dd></dl><h3>你们的共同经历</h3><ul>' + view.memories.map(memory => '<li>' + h(memory) + '</li>').join('') + '</ul><button type="button" data-vn-ui="profile">收起资料</button></section>' : '';
     const sidebar = view.studyReview ? '' : '<aside class="vn-choices" aria-label="回应' + name + '"><div class="vn-choices-label">' + h(view.choiceTitle || '你想怎么回应？') + '</div>' + choices + '</aside>';
     const dialogueControls = view.studyReview ? '<div class="vn-study-actions">' + choices + '</div>' : chat;
-    return '<div class="vn-scene' + (usesConversationPanel ? ' has-chat' : '') + (view.studyReview ? ' has-study-review' : '') + (view.inputLocked ? ' has-pending-farewell' : '') + '"><img class="vn-background" fetchpriority="high" decoding="async" src="' + h(view.background || view.profile.background) + '" alt=""><div class="vn-shade"></div><header class="vn-header"><div class="vn-location"><span>北交人生 · 校园日常</span><b>' + h(view.location) + '</b></div><div class="vn-toolbar">' + (view.met ? '<button type="button" data-vn-ui="profile">人物与经历</button>' : '') + '<button type="button" data-vn-ui="history">回看</button><button type="button" data-vn-ui="save">保存</button>' + (view.canClose ? '<button type="button" data-vn-ui="close">' + (view.chat ? '直接离开' : '关闭') + '</button>' : '') + '</div></header><div class="vn-character"' + (chenSelection ? ' data-npc-id="' + h(view.profile.id) + '" data-emotion="' + emotionClass(view.emotion) + '" data-outfit="' + h(chenSelection.outfit) + '" data-action="' + h(chenSelection.action) + '"' : '') + '><img class="vn-character-portrait" fetchpriority="high" decoding="async" src="' + h(portrait) + '" alt="' + name + ' · ' + identity + '"></div><div class="vn-relationship"><span>' + h(view.stage) + '</span>' + (view.met ? '<b>相识度 ' + view.familiarity + ' / 100</b><small>生活状态：' + h(view.status) + '</small>' : '<small>一段新的相识</small>') + (feeling ? '<em class="vn-emotion">此刻：' + h(feeling) + '</em>' : '') + '</div>' + dossier + chatHistory + sidebar
+    return '<div class="vn-scene' + (usesConversationPanel ? ' has-chat' : '') + (view.studyReview ? ' has-study-review' : '') + (view.inputLocked ? ' has-pending-farewell' : '') + '"><img class="vn-background" fetchpriority="high" decoding="async" src="' + h(view.background || view.profile.background) + '" alt=""><div class="vn-shade"></div><header class="vn-header"><div class="vn-location"><span>北交人生 · 校园日常</span><b>' + h(view.location) + '</b></div><div class="vn-toolbar">' + (view.met ? '<button type="button" data-vn-ui="profile">人物与经历</button>' : '') + '<button type="button" data-vn-ui="history">回看</button><button type="button" data-vn-ui="save">保存</button>' + (view.canClose ? '<button type="button" data-vn-ui="close">' + (view.chat ? '直接离开' : '关闭') + '</button>' : '') + '</div></header><div class="vn-character"' + (chenOutfit ? ' data-npc-id="' + h(view.profile.id) + '" data-emotion="' + emotionClass(view.emotion) + '" data-outfit="' + h(chenOutfit) + '"' : '') + '><img class="vn-character-portrait" fetchpriority="high" decoding="async" src="' + h(portrait) + '" alt="' + name + ' · ' + identity + '"></div><div class="vn-relationship"><span>' + h(view.stage) + '</span>' + (view.met ? '<b>相识度 ' + view.familiarity + ' / 100</b><small>生活状态：' + h(view.status) + '</small>' : '<small>一段新的相识</small>') + (feeling ? '<em class="vn-emotion">此刻：' + h(feeling) + '</em>' : '') + '</div>' + dossier + chatHistory + sidebar
       + '<section class="vn-dialogue' + (usesConversationPanel ? ' is-chat' : '') + '" aria-label="' + name + '的对话"><div class="vn-speaker"><strong>' + name + '</strong><span>' + identity + '</span>' + (view.chat ? '<small class="vn-chat-hint">上翻查看前文</small>' : '') + '</div>' + conversation + dialogueControls + '<p class="vn-context" role="status">' + h(view.detail || '可以自由聊天，也可以选择右侧回应。') + '</p></section></div>';
   }
   function renderMeeting({ scene, step, profile, returned, background, place }) {
@@ -209,7 +205,7 @@
       + '<p>' + h(line) + '</p>' + (closing ? '<p class="npc-meet-detail">' + h(closing) + '</p>' : '')
       + (choices ? '<div class="npc-meet-choices">' + choices + '</div>' : '') + '</div>' + later + '</section>';
   }
-  const api = { render, renderMeeting, renderLibraryMeeting, linXiaPortrait, portraitAtPlace, chenTeacherPortrait, chenTeacherOutfit, chenTeacherSelection, chenTeacherDirectory, emotionClass, emotionText };
+  const api = { render, renderMeeting, renderLibraryMeeting, linXiaPortrait, portraitAtPlace, chenTeacherPortrait, chenTeacherOutfit, chenEmotionPose, emotionClass, emotionText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CampusCharacterScene = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

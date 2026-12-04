@@ -83,6 +83,23 @@ test('三位固定人物的在线回复都要求并保存情绪，按主情绪�
   }
 });
 
+test('陈老师立绘情绪在无明显波动时沿用上一轮，有变化才换', () => {
+  let state = conversation('chenTeacher', 10);
+  assert.equal(agent.latestPortraitEmotion(state, 'chenTeacher'), null);
+  let result = chat(state, 'chenTeacher', { emotion: [['温和', 2]] });
+  assert.ok(result.ok, result.reason);
+  state = result.state;
+  assert.deepEqual(agent.latestPortraitEmotion(state, 'chenTeacher'), [['温和', 2]]);
+  result = chat(state, 'chenTeacher', { text: '今天天气不错。', emotion: '无明显波动' });
+  assert.ok(result.ok, result.reason);
+  state = result.state;
+  assert.deepEqual(agent.latestPortraitEmotion(state, 'chenTeacher'), [['温和', 2]]);
+  result = chat(state, 'chenTeacher', { text: '我有点担心项目进度。', emotion: [['担忧', 1]] });
+  assert.ok(result.ok, result.reason);
+  state = result.state;
+  assert.deepEqual(agent.latestPortraitEmotion(state, 'chenTeacher'), [['担忧', 1]]);
+});
+
 test('负向情绪会降低相识度并保留 0–100 边界，本地回复按普通交流结算', () => {
   let state = conversation('linXia', 1);
   let result = chat(state, 'linXia', { emotion: [['烦躁', 3]] });

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { render, renderMeeting } = require('./character-scene.js');
+const { render, renderMeeting, chenTeacherPortrait, chenEmotionPose } = require('./character-scene.js');
 const { profile } = require('./npc-cast.js');
 
 function linXiaView(place, emotion) {
@@ -98,4 +98,46 @@ test('林夏初见场景按地点换装，地点缺失时回退到场景自带�
 
   const noPlace = renderMeeting({ scene, step: 'return', profile, returned: {}, background: '' });
   assert.match(noPlace, /class="npc-meet-portrait"[^>]* src="assets\/characters\/lin-xia-black-sport-happy-2-v2\.webp"/);
+});
+
+test('陈老师按真实情绪切换到对应姿势，未知情绪回平静', () => {
+  const base = 'assets/characters/chen-teacher-';
+  assert.equal(chenTeacherPortrait('yifu', [['专注', 2]]), base + 'formal/focus.webp');
+  assert.equal(chenTeacherPortrait('yifu', [['赞许', 2]]), base + 'formal/approve.webp');
+  assert.equal(chenTeacherPortrait('think', [['失望', 3]]), base + 'formal/serious.webp');
+  assert.equal(chenTeacherPortrait('library', [['温和', 1]]), base + 'casual/gentle.webp');
+  assert.equal(chenTeacherPortrait('gate', [['紧张', 2]]), base + 'casual/worried.webp');
+  assert.equal(chenTeacherPortrait('auditorium', [['温和', 1]]), base + 'formal/gentle.webp');
+  assert.equal(chenTeacherPortrait('activity', [['思索', 1]]), base + 'vest/thinking.webp');
+  assert.equal(chenTeacherPortrait('yifu', [['为难', 1], ['开心', 3]]), base + 'formal/happy.webp');
+  assert.equal(chenTeacherPortrait('yifu', null), base + 'formal/calm.webp');
+  assert.equal(chenTeacherPortrait('unknown', [['好奇', 1]]), base + 'formal/curious.webp');
+  assert.equal(chenEmotionPose([['无明显波动', 2]]), null);
+});
+
+test('陈老师情绪标签只显示组合，不带强度档位', () => {
+  const view = { ...linXiaView('yifu', [['温和', 2], ['欣慰', 1]]), profile: profile('chenTeacher') };
+  const html = render(view);
+  assert.match(html, /此刻：温和、欣慰/);
+  assert.doesNotMatch(html, /温和·明显/);
+  const lin = render(linXiaView('library', [['开心', 2]]));
+  assert.match(lin, /此刻：开心·明显/);
+});
+
+test('陈老师无新情绪时沿用上一张立绘', () => {
+  const view = {
+    ...linXiaView('yifu', '无明显波动'),
+    profile: profile('chenTeacher'),
+    portraitEmotion: [['温和', 2]]
+  };
+  assert.match(render(view), /src="assets\/characters\/chen-teacher-formal\/gentle\.webp"/);
+  assert.match(render({ ...view, portraitEmotion: null }), /src="assets\/characters\/chen-teacher-formal\/calm\.webp"/);
+});
+
+test('陈老师六个地点都可联系，礼堂穿正装', () => {
+  const p = profile('chenTeacher');
+  assert.deepEqual(p.contactPlaces, ['yifu', 'think', 'library', 'auditorium', 'gate', 'activity']);
+  assert.equal(p.portraitsByPlace.auditorium, 'assets/characters/chen-teacher-formal/calm.webp');
+  assert.equal(chenTeacherPortrait('auditorium', [['专注', 1]]), 'assets/characters/chen-teacher-formal/focus.webp');
+  assert.equal(chenTeacherPortrait('think', [['专注', 1]]), 'assets/characters/chen-teacher-formal/focus.webp');
 });

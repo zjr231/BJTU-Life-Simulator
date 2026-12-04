@@ -1496,6 +1496,7 @@ function showVisualNovel(mode, title, speech, choices, options = {}) {
   const place=options.place || (zhouView.screen==='activity'?game.ACTIONS[zhouView.activity]?.place:activePlace) || status.lastPlace || p.place;
   const background = id === 'zhouNing' && place === 'library' ? LIBRARY_READING_ROOM : p.background;
   const emotion = mode === 'relationship' ? game.characterAgent.latestChatEmotion(state, id) : null;
+  const portraitEmotion = id === 'chenTeacher' && mode === 'relationship' ? game.characterAgent.latestPortraitEmotion(state, id) : undefined;
   const chenAction = id === 'chenTeacher'
     ? (zhouView.screen === 'story'
       ? 'notes'
@@ -1515,14 +1516,33 @@ function showVisualNovel(mode, title, speech, choices, options = {}) {
   const oldConversation=$('#vnConversation');
   const oldScroll=oldConversation?.dataset?.npcId===id?{top:oldConversation.scrollTop,key:oldConversation.dataset.lastKey}:null;
   const body=CampusCharacterScene.render({profile:p,background,studyReview:options.studyReview,met:!!person,familiarity:person?.familiarity||0,stage:person?game.relationshipRules.stage(person.familiarity).label:options.stage||'初次见面',place:round?.place||place,location:(game.PLACES[place]?.title||'校园里')+' · 与'+p.name,
-    emotion, action,
+    emotion, portraitEmotion, action,
     abilities:cast.abilities(state,id),status:status.moodLabel+' · '+status.energyLabel,profileOpen:zhouView.profileOpen,goal:person?.story||person?.presentation?'继续自己的校园安排，也关心你的近况。':p.goal,
     memories:person?person.memories.map(key=>cast.MEMORIES[key]).filter(Boolean):[],speech:game.characterAgent.dialogueText(speech),choices:visibleChoices,canClose:options.canClose??mode!=='event',choiceTitle:options.choiceTitle,
     typingReply: mode === 'relationship' && typingReply?.npcId === id ? typingReply : null,
     chat:mode==='relationship',busy:!!zhouRequest||uiLocked,inputLocked:!!round?.pendingFarewell,draft:zhouChatDraft,historyOpen:zhouHistoryOpen,messages,historySections:zhouHistoryOpen ? game.characterAgent.historySections(state, id) : null,pendingText:zhouRequest?.npcId===id?zhouRequest.text:'',waiting:zhouRequest?.npcId===id,
     detail:options.detail||('时间 '+state.time+' · 精力 '+state.energy+' · 钱包 '+state.money+' 元。全人物共同活动 '+cast.totalInteractions(state)+'/4。')});
+  const oldCharacter=$('#dialogBody .vn-character');
+  const oldPortrait=oldCharacter?.querySelector('.vn-character-portrait')?.getAttribute('src');
+  const oldBackground=$('#dialogBody .vn-background');
+  const oldBackgroundSrc=oldBackground&&typeof oldBackground.getAttribute==='function'?oldBackground.getAttribute('src'):null;
   lastVisualNovel={mode,title,speech,choices,options:{...options,npcId:id}};
   showDialog(mode,title,body,options.footerButtons||[],true);
+  if(oldBackground&&oldBackgroundSrc===background){
+    const nextBackground=$('#dialogBody .vn-background');
+    if(nextBackground&&typeof nextBackground.replaceWith==='function') nextBackground.replaceWith(oldBackground);
+  }
+  if(oldCharacter&&oldPortrait===portrait){
+    const nextCharacter=$('#dialogBody .vn-character');
+    if(nextCharacter&&(oldCharacter.getAttribute('data-npc-id')||'')===(nextCharacter.getAttribute('data-npc-id')||'')){
+      for(const attribute of ['data-emotion','data-outfit','data-npc-id']){
+        const value=nextCharacter.getAttribute(attribute);
+        if(value===null)oldCharacter.removeAttribute(attribute);
+        else oldCharacter.setAttribute(attribute,value);
+      }
+      nextCharacter.replaceWith(oldCharacter);
+    }
+  }
   if (options.studyReview) $('#vnStudyReview')?.focus({ preventScroll: true });
   const conversation=$('#vnConversation');
   if(mode==='relationship'&&conversation&&typeof conversation.scrollHeight==='number')conversation.scrollTop=oldScroll&&oldScroll.key===conversation.dataset.lastKey?oldScroll.top:conversation.scrollHeight;
@@ -3035,7 +3055,7 @@ function showStartMenu() {
 const SCENE_BACKGROUND_ASSETS = [
   'assets/scenes/campus-afternoon-v1-20261125.webp',
   game.npcCast.profile('zhouNing').portrait,
-  'assets/characters/chen-teacher-formal/folder/neutral.webp',
+  'assets/characters/chen-teacher-formal/calm.webp',
   'assets/characters/lin-xia-sports-v1-20261125.webp',
   game.npcCast.profile('yuZhiwei').portrait,
   'assets/animals/fengye-20261124.webp',
@@ -3052,22 +3072,10 @@ for (const directory of ['assets/characters/lin-xia-black-sport/', 'assets/chara
   }
 }
 const NPC_CHEN_TEACHER_ASSETS = [];
-for (const directory of [
-  'assets/characters/chen-teacher-formal/folder/',
-  'assets/characters/chen-teacher-formal/tea/',
-  'assets/characters/chen-teacher-formal/notes/',
-  'assets/characters/chen-teacher-formal/arms/',
-  'assets/characters/chen-teacher-formal/tablet/',
-  'assets/characters/chen-teacher-formal/thumbs-up/',
-  'assets/characters/chen-teacher-casual/folder/',
-  'assets/characters/chen-teacher-casual/notes/',
-  'assets/characters/chen-teacher-casual/briefcase/',
-  'assets/characters/chen-teacher-casual/umbrella/',
-  'assets/characters/chen-teacher-casual/phone/',
-  'assets/characters/chen-teacher-casual/explain/',
-  'assets/characters/chen-teacher-casual/thumbs-up/'
-]) {
-  NPC_CHEN_TEACHER_ASSETS.push(directory + 'neutral.webp', directory + 'warm.webp');
+for (const outfit of ['formal', 'casual', 'vest']) {
+  for (const pose of ['calm', 'focus', 'gentle', 'approve', 'relieved', 'happy', 'amused', 'worried', 'thinking', 'curious', 'serious', 'apologetic']) {
+    NPC_CHEN_TEACHER_ASSETS.push('assets/characters/chen-teacher-' + outfit + '/' + pose + '.webp');
+  }
 }
 const NPC_MEETING_ASSETS = [
   ...NPC_PLACE_ASSETS,

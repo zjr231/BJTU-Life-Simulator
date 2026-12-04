@@ -3078,7 +3078,7 @@ test('点击新游戏或继续游戏后立即进入流程，并在后台预载�
     assert.equal(count, 9);
     const urls = JSON.parse(ui.evaluate('JSON.stringify(window.entryImages.map(image => image.url))'));
     assert.ok(urls.includes('assets/scenes/campus-afternoon-v1-20261125.webp'));
-    assert.ok(urls.includes('assets/characters/chen-teacher-formal/folder/neutral.webp'));
+    assert.ok(urls.includes('assets/characters/chen-teacher-formal/calm.webp'));
     assert.ok(urls.includes('assets/characters/lin-xia-sports-v1-20261125.webp'));
     assert.ok(urls.includes('assets/animals/cat-map-20261124.webp'));
     assert.ok(!urls.includes('assets/animals/cat-jupi-v10-20261124.webp'));
