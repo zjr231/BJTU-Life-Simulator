@@ -6,7 +6,7 @@
 
 2026-11-20 扩展经济系统：新增奖学金、竞赛奖金、助研、兴趣收入，社交/求职/毕业支出与大额养成；钱包增加本学期现金流和经济状态。养成面板现为七维 16 个节点。
 
-2026-11-20 固定人物增加长期记忆：3 个核心人物按重要性/相关性/时间检索历史，学期末和重大事件触发结构化反思，并持久化到存档侧车字段 `npcAgentMemory`；普通随机 NPC 不建长期记忆。
+2026-11-20 固定人物增加长期记忆：4 个核心人物按重要性/相关性/时间检索历史，学期末和重大事件触发结构化反思，并持久化到存档侧车字段 `npcAgentMemory`；普通随机 NPC 不建长期记忆。
 
 2026-11-06 已收敛顶部导航、移动端成长拆页、学期解锁聚光灯和选课页预算去重。
 
@@ -186,11 +186,13 @@
 
 周宁通过图书馆自习与错题复盘解锁自由聊天。陈老师可在逸夫楼敲门请教，重逢后开始聊天。完成操场运动后可在长椅附近触发林夏的耳机盒剧情。正式聊天绑定地点和轮次，相识度会按聊天情绪变化。聊天不扣时间和精力，共同活动须由玩家确认，礼貌道别也可确认或继续聊。
 
-首次向人物发消息时，游戏自动建立对话会话，通过本站 `/api/npc-chat` 访问 DeepSeek。额度用完或服务未配置时使用本地台词，照常保存和读取进度。若线上回复超时或格式异常，部分角色会保留草稿供重发。[DeepSeek 对话接入说明](docs/DeepSeek对话接入说明.md)
+首次向人物发消息时，游戏自动建立对话会话，通过本站 `/api/npc-chat` 访问 DeepSeek。额度用完或服务未配置时使用本地台词，照常保存和读取进度。在线会话建立后，若重试仍无法得到有效回复，四位固定人物都会保留草稿并提示重发。[DeepSeek 对话接入说明](docs/DeepSeek对话接入说明.md)
 
 ### 固定人物长期记忆
 
-周宁、陈老师、林夏分别保存自己的长期记忆。
+从南门报名海洋馆志愿可初遇余知微。她在南门和银杏大道穿羽绒服，在学生活动中心穿球衣，在图书馆、思源楼、逸夫楼和天佑会堂穿毛呢大衣。关系面板也使用毛呢大衣作为默认图。周宁在图书馆和银杏大道穿日常装，在思源楼和天佑会堂穿正装，在操场和投篮小游戏中穿棒球夹克。
+
+周宁、陈老师、林夏、余知微 4 个固定人物使用轻量版长期记忆，普通随机 NPC 不建长期记忆：
 
 - 从 `state.history` 派生聊天、共同活动、故事和事件记忆，按“时间近因 + 重要性 + 相关性”本地检索，不引入向量数据库。
 - 学期结束和挂科、项目/竞赛/实习完成、关系 30/60/80、转专业结果等重大节点触发一次结构化反思。
@@ -202,6 +204,20 @@
 ## 校园动物偶遇
 
 六只猫和明湖的鹅都常驻地图。每只猫有自己的初始姿态、抚摸按钮和结果台词，仍共用猫类熟悉次数和结算规则。点选抚摸后可点按动物结算，也可从下方按钮改为喂食或给猫换姿势。结算提示约两秒后回到原动物菜单。猫咪档案和相册可从菜单打开。开发者面板的「事件 / 人物」页可指定动物，预览抚摸成功、受惊或喂食结果。美术参考与识别特征见 [北交校园猫美术特征卡](docs/北交校园猫美术特征卡.md)。
+
+## 匿名行为统计
+
+页面只匿名上报五件事：打开页面、开始新游戏、完成第 1 学期、每局首次保存、到达结局。每条事件只有事件编号、匿名玩家编号、会话编号、局编号、类型、时间和版本号，开始新游戏时额外带一个玩家自填的昵称。事件批量发到本站 `/api/player-events`，写入与存档同库的 `player_events` 表。不收集姓名、手机号、学号、IP、设备信息、聊天内容或页面报错。
+
+统计口径固定为：独立玩家按 `anonymous_player_id`，访问次数按 `session_id`，局数按 `run_id`；漏斗为「打开页面 → 开始新游戏 → 完成第 1 学期 → 首次保存 → 到达结局」，留存按首次出现日起算 D1、D7。清除浏览器数据会产生新的匿名编号，因此人数不等于真实人数。上报失败不影响游戏。
+
+```powershell
+node scripts/usage-report.js "$env:USERPROFILE/.bjtu-life-preview/playthroughs.sqlite" .\usage-output
+.\scripts\fetch-usage-report.ps1 -Server 47.83.147.12 -RemoteUser bjtu-maint
+.\scripts\fetch-feedback.ps1 -Server 47.83.147.12 -RemoteUser bjtu-maint -Show
+```
+
+前两行在本地生成或从服务器取回 `usage-report.md` 等六个汇总文件；第三行单独取回玩家反馈原文与开局昵称，输出 `feedback.md`、`feedback.csv` 和 `players.csv`。两者都不下载数据库或原始事件。完整字段、迁移、保留期和回滚步骤见[匿名行为统计与隐私说明](docs/匿名行为统计与隐私说明.md)，日常用法见[游玩数据与反馈导出](docs/游玩数据与反馈导出.md)。
 
 ## 登录
 
@@ -248,6 +264,7 @@ M4 首次主线集成的 76 项测试、冲突处理和接口对接记录见 [M4
 | developer-tools.js | 隔离式开发者工具：测试存档、属性修改、场景构造、强制事件与毕业路线预览 |
 | developer-panel.js | 开发者测试面板界面：标签页、表单、检查结果与测试存储适配 |
 | playthrough.js | 对局编号、断网补传队列、第二学期反馈提示状态与反馈来源 |
+| analytics.js | 匿名玩家编号、页面会话，只上报五类关键事件的队列与批量发送 |
 | app.js | 唯一当前状态、界面、命令、保存协调、反馈入口与日志导出 |
 | index.html / styles.css | 页面、移动布局与原地图交互 |
 | game.test.js / mvp.test.js | 原规则回归和新增集成场景 |
@@ -259,6 +276,13 @@ M4 首次主线集成的 76 项测试、冲突处理和接口对接记录见 [M4
 | save.test.js | M4 并发读档、备份保护、序号、栏位隔离与存储异常回归 |
 | app-save.test.js | 真实界面协调代码的选栏、覆盖确认、自动保存、五阶段恢复与考试草稿、投入档位、作弊确认、第二学期反馈邀请与退出快照回归（模拟 DOM） |
 | playthrough.test.js | 单局编号、断网补传、退出/后续反馈来源、提示状态与全局免打扰回归 |
+| analytics.test.js | 匿名编号持久化、五类事件、批量上报、失败降级、同局保存去重与页面隐藏补发回归 |
+| scripts/event-store.test.js | 事件表、五类白名单、`term=1` 约束、幂等与保留期清理回归 |
+| scripts/usage-report.test.js | 五类事件过滤、去重、漏斗、留存、反馈计数与零值报告回归 |
+| scripts/feedback-report.test.js | 反馈排序、昵称关联、CSV 转义与空报告回归 |
+| scripts/migrate-events.test.js | 历史事件收缩、字段清空、重复执行与干跑回归 |
+| scripts/analytics-report.test.js | 管理员原始事件报表回归（默认不再使用） |
+| scripts/player-events-api.test.js | 单条/批量上报、重复编号、非法字段、限流与跨站拒绝回归 |
 | scripts/playthrough-store.test.js | 多来源反馈、自动来源去重、旧库迁移、退出快照与同源写入校验回归 |
 | scripts/playthrough-report.test.js | 按最新快照重放、步级 CSV、学期行动和反馈关联导出回归 |
 | audio.test.js | 音乐开关恢复、偏好、后台暂停和全部场景音效调度回归（模拟 Web Audio） |
@@ -270,6 +294,15 @@ M4 首次主线集成的 76 项测试、冲突处理和接口对接记录见 [M4
 | scripts/npc-server.js | NPC 专用 HTTP 接口、模型调用、对局存档/反馈接收与账号管理命令 |
 | scripts/npc-accounts.js / scripts/npc-request.js | SQLite 账号与配额、请求校验和人物提示词 |
 | scripts/playthrough-store.js | 对局快照、多来源反馈、旧反馈迁移与 JSONL 导出 |
+| scripts/event-store.js | 匿名事件表、五类白名单、`term=1` 约束、幂等写入与保留期清理 |
+| scripts/usage-report.js | 只读生成使用报告：总览、每日、漏斗、留存六个汇总文件 |
+| scripts/feedback-report.js | 只读生成玩家反馈原文：feedback.md、feedback.csv 与开局昵称 |
+| scripts/fetch-feedback.ps1 | 通过 SSH 只下载反馈与昵称，不下载存档 |
+| scripts/migrate-events.js | 把历史细粒度事件收缩为新口径的一次性迁移 |
+| scripts/prune-events.js | 按保留天数删除过期匿名事件的命令行入口 |
+| scripts/fetch-usage-report.ps1 | 通过 SSH 只下载六个汇总文件，并清理服务器临时目录 |
+| scripts/bjtu-usage-report.sh | 服务器端受 sudo 限制的报告生成助手 |
+| scripts/analytics-report.js | 管理员排查用的原始事件报表（默认不再使用） |
 | scripts/playthrough-report.js | 按最新快照重放命令，导出步级行动、学期成绩和反馈关联 CSV |
 | analysis/balance_model.py | 步级/学期回归、退出风险与平衡报告（离线 Python） |
 | scripts/deepseek-relay.js | 旧云函数的停用入口，部署后返回 410 |

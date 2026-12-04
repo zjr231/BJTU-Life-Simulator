@@ -66,31 +66,37 @@
   const CAT_PROFILES = {
     wumei: {
       color: '#e4c6e9', sex: '女', birthYear: '2018', residence: '物理工程学院草坪、梅园',
+      photos: ['wumei-1-v1.webp', 'wumei-2-v1.webp', 'wumei-3-v1.webp'],
       notes: ['头小屁股大', '随地大小睡', '汤圆的好朋猫', '五猪猪胖妹妹', '情绪稳定囧囧猫'],
       story: '五妹之所以叫五妹是因为来交大时就怀孕了，一下子生了五只猫仔，因此得名五妹。2019年，五妹的孩子们都找到了领养它们的新家庭。'
     },
     dunbu: {
       color: '#c3d8c8', sex: '男', birthYear: '2024', residence: '物理工程学院草坪',
+      photos: ['dunbu-1-v1.webp', 'dunbu-2-v1.webp', 'dunbu-3-v1.webp'],
       notes: ['委屈巴巴的囧囧猫', '橘皮小跟班', '纯种i猫', '胆小怕事又爱吃', '白天不见踪影', '夜晚出没'],
       story: '墩布因为体型敦厚，看起来非常老实巴交，被同学称为墩布。和拖把一起被称为打扫卫生组合。它是橘皮的小跟班，天天躲在橘皮身后鬼鬼祟祟。性格胆小谨慎，必须和人保持一定的安全距离。'
     },
     tuoba: {
       color: '#bde4d6', sex: '男', birthYear: '2023', residence: '物理工程学院草坪',
+      photos: ['tuoba-1-v1.webp', 'tuoba-2-v1.webp', 'tuoba-3-v1.webp'],
       notes: ['喜欢拖地的小脏包', '物理工程学院霸总', '讨厌同类', '见谁打谁', '喜欢人类', '爱车一族'],
       story: '据说是家属区老太太的宝贝儿，由于老太太年龄太大没法下楼，拖把只好流浪到交大。因为长长的毛脏兮兮的所以被同学称为拖把。一开始在七教东蹭人，后征战四方占据了物理工程学院草坪这块宝地，被大家称为老大。'
     },
     jupi: {
       color: '#f0dcc4', sex: '女', birthYear: '2019', residence: '物理工程学院草坪',
+      photos: ['jupi-1-v1.webp', 'jupi-2-v1.webp', 'jupi-3-v1.webp'],
       notes: ['物理工程学院女王', '性格傲娇', '爱吃鸡胸肉', '饿了才找人贴贴', '讨厌拖把、墩布', '喜欢打猫猫拳'],
       story: '橘皮之所以叫橘皮是因为她的背部有大面积橘色斑纹，像橘皮一样。喜欢每天在竹林晒太阳，是物理工程学院的常驻居民。'
     },
     maolv: {
       color: '#c7ddf7', sex: '男', birthYear: '2016', residence: '物理工程学院草坪、梅园、嘉园打印店',
+      photos: ['maolv-1-v1.webp', 'maolv-2-v1.webp', 'maolv-3-v1.webp'],
       notes: ['憨厚老实', '打印店保安', '鸡胸肉杀手', '战斗力-99', '又菜又爱玩', '谁都打不过'],
       story: '毛驴最早是校职工方阿姨在垃圾桶捡的，当时还是小奶猫，现在已经是驴叔了。小时候的毛驴非常好学调皮，喜欢到教学楼和大家一起上课，所以叫做毛驴。'
     },
     tangyuan: {
       color: '#a4e0f5', sex: '男', birthYear: '2021', residence: '物理工程学院草坪、梅园',
+      photos: ['tangyuan-1-v1.webp', 'tangyuan-2-v1.webp', 'tangyuan-3-v1.webp'],
       notes: ['梅园霸总', '喜欢和五妹打闹', '芝麻馅（会变脏）', '喜欢跑酷会上树'],
       story: '疫情前一年，梅园突然出现了一个猫包，里面就装着汤圆（强烈谴责丢猫行为）。因为它全身雪白，异瞳非常漂亮，被大家取名为汤圆。他性格霸道，不允许其他猫来他的领地。之前被狗咬伤非常严重，在大家的救助下最后重返校园。'
     }
@@ -119,11 +125,12 @@
   function catArchive(catId) {
     if (!Object.hasOwn(CAT_PROFILES, catId)) return null;
     const { name, atlas } = CATS[catId];
+    const { photos, ...profile } = CAT_PROFILES[catId];
     return {
-      ...CAT_PROFILES[catId],
+      ...profile,
       name,
       atlas,
-      photos: [1, 2, 3].map(number => 'assets/bjtu_cat/' + name + '/' + name + '_' + number + '.jpg')
+      photos: photos.map(file => 'assets/animals/album/' + file)
     };
   }
 

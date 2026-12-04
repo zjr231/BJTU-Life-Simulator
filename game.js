@@ -171,9 +171,13 @@
     };
     return options.legacyEconomy ? state : startEconomyTerm({ ...state, money: 0 });
   }
-  function getAction(state, id) {
+  function getAction(state, id, sickVisitVersion = 1) {
     if (!own(ACTIONS, id)) return null;
     const action = { ...ACTIONS[id] };
+    if (id === 'sickVisit' && sickVisitVersion === 0) {
+      delete action.fitness;
+      action.fitnessCost = 1;
+    }
     const background = BACKGROUNDS.find((item) => item.id === state.background.id);
     if (background && background.action === id) {
       action.energy = Math.max(0, action.energy - (background.energyDiscount || 0));
@@ -272,14 +276,14 @@
     }
     return profile;
   }
-  function previewActionInvestment(state, id, requestedAmount) {
+  function previewActionInvestment(state, id, requestedAmount, sickVisitVersion = 1) {
     const profile = getActionInvestment(state, id);
     if (!profile) return null;
     const amount = requestedAmount === undefined ? profile.default : requestedAmount;
     const check = investmentCheck(profile, amount);
     if (!check.ok) return check;
     const curve = investmentCurve(profile, amount);
-    const adjusted = fitnessAdjustedEffect(state, investmentEffect(getAction(state, id), profile, amount, curve.mean, curve.q), id);
+    const adjusted = fitnessAdjustedEffect(state, investmentEffect(getAction(state, id, sickVisitVersion), profile, amount, curve.mean, curve.q), id);
     const effect = id === 'chat' ? applyHousingActionEffect(state, id, adjusted) : adjusted;
     return { ok: true, amount, effect: applyGrowthEffect(state, id, effect), level: investmentLevel(profile, amount) };
   }
@@ -380,12 +384,12 @@
     return commit(state, { ...state, money: state.money - node.price, growth }, { operation: 'purchaseGrowth', id },
       { action: 'purchaseGrowth', title: '添置' + node.title, changes }, command.commandId);
   }
-  function availability(state, id, requestedAmount, positionId, legacyStudyLimit = false) {
+  function availability(state, id, requestedAmount, positionId, legacyStudyLimit = false, sickVisitVersion = 1) {
     if (!own(ACTIONS, id)) return { ok: false, reason: '未知行动' };
     if (activeMilitary(state)) return { ok: false, reason: '请先完成军训汇演，再安排其他行动' };
     if (state.phase === 'eventPending') return { ok: false, reason: '请先处理当前事件' };
     if (state.phase !== 'playing') return { ok: false, reason: '现在这个阶段还不能行动' };
-    const baseAction = getAction(state, id);
+    const baseAction = getAction(state, id, sickVisitVersion);
     if (isSick(state) && id !== 'treatment') return { ok: false, reason: ILLNESS_REASON };
     if (baseAction.requiresGrowth && !state.growth?.purchased[baseAction.requiresGrowth]) return { ok: false, reason: '请先在校园养成中购买' + GROWTH_NODES[baseAction.requiresGrowth].title };
     if (baseAction.experience && state.experiences.some(item => item.type === baseAction.experience)) return { ok: false, reason: '本局已经完成' + baseAction.experienceTitle + '，可在简历中查看' };
@@ -394,7 +398,7 @@
     if (baseAction.sickOnly && !isSick(state)) return { ok: false, reason: '现在身体没有不适，不需要就诊' };
     const profile = getActionInvestment(state, id);
     if (!profile && requestedAmount !== undefined) return { ok: false, reason: '这个行动不需要设置投入' };
-    const preview = profile && previewActionInvestment(state, id, requestedAmount);
+    const preview = profile && previewActionInvestment(state, id, requestedAmount, sickVisitVersion);
     if (preview && !preview.ok) return preview;
     const action = preview ? preview.effect : fitnessAdjustedEffect(state, baseAction, id);
     if (action.minTerm && state.term < action.minTerm) return { ok: false, reason: '第 ' + action.minTerm + ' 学期开始开放' };
@@ -441,14 +445,14 @@
   function extraBonuses(state, changes, extra) {
     return Object.fromEntries(Object.entries(extra.bonuses).map(([key, amount]) => [key, npcSupport.round(Math.max(0, Math.min(amount, 100 - state[key] - changes[key])))]));
   }
-  function actionExtraAvailability(state, id, investment, extraId) {
-    const baseCheck = availability(state, id, investment);
+  function actionExtraAvailability(state, id, investment, extraId, sickVisitVersion = 1) {
+    const baseCheck = availability(state, id, investment, undefined, false, sickVisitVersion);
     if (!baseCheck.ok) return baseCheck;
     const extra = getActionExtra(id);
     if (!extra || extraId !== extra.id) return { ok: false, reason: '这个行动没有这项可选消费' };
     const used = state.history.filter(entry => entry.term === state.term && entry.extra?.id === extra.id && entry.extra.price > 0).length;
     if (used >= extra.limit) return { ok: false, reason: extra.title + '本学期已购买 ' + extra.limit + ' 次' };
-    const effect = previewActionInvestment(state, id, investment)?.effect || fitnessAdjustedEffect(state, getAction(state, id), id);
+    const effect = previewActionInvestment(state, id, investment, sickVisitVersion)?.effect || fitnessAdjustedEffect(state, getAction(state, id, sickVisitVersion), id);
     const check = resourceCheck(state, { ...effect, money: (effect.money || 0) + extra.price });
     if (!check.ok) return check;
     const bonuses = extraBonuses(state, previewChanges(state, effect), extra);
@@ -527,6 +531,10 @@
       next = { ...next, relationships: { ...relationships.read(next), introSeen: true } };
       enqueue('zhouNingMeet');
     }
+    if (isAction && triggerAction === 'aquariumVolunteer' && !npcCast.get(next, 'yuZhiwei') && !did('aquariumVolunteerMeet')) enqueue('aquariumVolunteerMeet');
+    const yuZhiwei = npcCast.get(next, 'yuZhiwei');
+    if (isAction && yuZhiwei && yuZhiwei.familiarity >= 100 && !yuZhiwei.romance) enqueue('yuZhiweiConfession');
+    if (isAction && yuZhiwei?.romance?.status === 'dating' && !did('yuZhiweiDate')) enqueue('yuZhiweiDate');
     if (next.mood < RULES.lowMood) enqueue('roommateCare');
     for (const [id, chain] of Object.entries(next.chains)) {
       if (triggerAction === 'apply' + id[0].toUpperCase() + id.slice(1)) enqueue(id + 'Offer');
@@ -587,33 +595,36 @@
     if (options.npcCastVersion !== undefined && ![0,1,2].includes(options.npcCastVersion)) return { ok:false, reason:'人物调度版本无效', state };
     const characterVersion = options.characterVersion || 0;
     const supportVersion = options.npcSupportVersion ?? 0;
+    const sickVisitVersion = options.sickVisitVersion ?? 1;
+    const npcOptions = { place: options.invitePlace, legacyStudyLimit: options.legacyStudyLimit, sickVisitVersion };
+    if (id === 'sickVisit' && ![0, 1].includes(sickVisitVersion)) return { ok: false, reason: '开药规则版本无效', state };
     if (![0, 1].includes(supportVersion)) return { ok: false, reason: '人物辅助规则版本无效', state };
     if (![0, 2].includes(characterVersion)) return { ok: false, reason: '人物同行规则版本无效', state };
-    const check = multi && options.companionId ? api.npcAvailability(state, options.companionId, id, options.investment, { place: options.invitePlace, legacyStudyLimit: options.legacyStudyLimit }) : options.companionId === 'zhouNing' && characterVersion === 2 ? companionAvailability(state, id, options.investment, options.legacyStudyLimit) : availability(state, id, options.investment, options.positionId, options.legacyStudyLimit);
+    const check = multi && options.companionId ? api.npcAvailability(state, options.companionId, id, options.investment, npcOptions) : options.companionId === 'zhouNing' && characterVersion === 2 ? companionAvailability(state, id, options.investment, options.legacyStudyLimit, sickVisitVersion) : availability(state, id, options.investment, options.positionId, options.legacyStudyLimit, sickVisitVersion);
     if (!check.ok) return { ...check, state };
     const relationshipVersion = options.relationshipVersion ?? (multi || options.companionId ? 1 : 0);
     if (![0, 1].includes(relationshipVersion)) return { ok: false, reason: '人物关系规则版本无效', state };
     const companion = options.companionId;
     if (companion !== undefined) {
       if (multi ? !npcCast.get(state, companion) || characterVersion !== 2 || supportVersion !== 1 : companion !== 'zhouNing' || relationshipVersion !== 1 || (characterVersion !== 2 && id !== 'selfStudy')) return { ok: false, reason: '这个同行安排不可用', state };
-      const together = multi ? api.npcAvailability(state, companion, id, options.investment, { place: options.invitePlace, legacyStudyLimit: options.legacyStudyLimit }) : characterVersion === 2 ? companionAvailability(state, id, options.investment, options.legacyStudyLimit) : zhouNingAvailability(state, 'study', options.investment, 0, options.legacyStudyLimit);
+      const together = multi ? api.npcAvailability(state, companion, id, options.investment, npcOptions) : characterVersion === 2 ? companionAvailability(state, id, options.investment, options.legacyStudyLimit, sickVisitVersion) : zhouNingAvailability(state, 'study', options.investment, 0, options.legacyStudyLimit);
       if (!together.ok) return { ...together, state };
     }
     if (getAction(state, id).minigame) return { ok: false, reason: '这项行动需要先完成小游戏', state };
     if (id === 'applyInternship' && !own(POSITIONS, options.positionId || '')) return { ok: false, reason: '请先在岗位库中选择一个岗位', state };
     let extra;
     if (options.extra !== undefined) {
-      const extraCheck = actionExtraAvailability(state, id, options.investment, options.extra);
+      const extraCheck = actionExtraAvailability(state, id, options.investment, options.extra, sickVisitVersion);
       if (!extraCheck.ok) return { ...extraCheck, state };
       extra = extraCheck.extra;
     }
     const profile = getActionInvestment(state, id);
-    let action = getAction(state, id);
+    let action = getAction(state, id, sickVisitVersion);
     let rng = state.rng;
     let investment;
     let support;
     if (profile) {
-      const preview = previewActionInvestment(state, id, options.investment);
+      const preview = previewActionInvestment(state, id, options.investment, sickVisitVersion);
       const curve = investmentCurve(profile, preview.amount);
       const drawn = random.draw(state.rng);
       rng = drawn.rng;
@@ -676,7 +687,9 @@
     if (action.kind === 'apply' && id === 'applyInternship') next.chains = { ...next.chains, internship: { ...next.chains.internship, positionId: options.positionId } };
     next = attachEvents(next, id, relationshipVersion === 1 && options.npcCastVersion !== 2);
     const cardDebtPaid = Math.min(state.cardDebt || 0, action.income || 0);
-    return commit(state, next, { operation: 'executeAction', id, ...(multi ? { npcCastVersion: options.npcCastVersion } : {}), ...(supportVersion ? { npcSupportVersion: supportVersion } : {}), ...(relationshipVersion ? { relationshipVersion } : {}), ...(companion ? { companionId: companion, ...(characterVersion ? { characterVersion } : {}) } : {}), ...(investment ? { investment: investment.amount } : {}), ...(extra ? { extra: extra.id } : {}), ...(id === 'applyInternship' && options.positionId ? { positionId: options.positionId } : {}) }, { action: id, title: multi && companion ? '与' + npcCast.profile(companion).name + action.title : companion ? characterVersion === 2 ? '与周宁' + action.title : '与周宁共同自习' : action.title, changes, ...(relationship ? { relationship } : {}), ...(support ? { support } : {}), ...(Object.values(growthBonuses).some(value => value > 0) ? { growthBonuses } : {}), ...(extraRecord ? { extra: extraRecord } : {}), ...(cardDebtPaid ? { cardDebtPaid } : {}), fitnessCost: action.fitnessCost || 0, ...(investment ? { investment } : {}), ...(id === 'applyInternship' && options.positionId ? { position: { id: options.positionId, title: POSITIONS[options.positionId].title } } : {}) }, command.commandId);
+    const actionTitle = id === 'aquariumVolunteer' ? (npcCast.get(state, 'yuZhiwei') ? '常规志愿' : '海洋馆志愿') : action.title;
+    const medicalRule = id === 'sickVisit' && sickVisitVersion === 1 ? { sickVisitVersion } : {};
+    return commit(state, next, { operation: 'executeAction', id, ...medicalRule, ...(multi ? { npcCastVersion: options.npcCastVersion } : {}), ...(supportVersion ? { npcSupportVersion: supportVersion } : {}), ...(relationshipVersion ? { relationshipVersion } : {}), ...(companion ? { companionId: companion, ...(characterVersion ? { characterVersion } : {}) } : {}), ...(investment ? { investment: investment.amount } : {}), ...(extra ? { extra: extra.id } : {}), ...(id === 'applyInternship' && options.positionId ? { positionId: options.positionId } : {}) }, { action: id, title: multi && companion ? '与' + npcCast.profile(companion).name + actionTitle : companion ? characterVersion === 2 ? '与周宁' + actionTitle : '与周宁共同自习' : actionTitle, changes, ...(relationship ? { relationship } : {}), ...(support ? { support } : {}), ...(Object.values(growthBonuses).some(value => value > 0) ? { growthBonuses } : {}), ...(extraRecord ? { extra: extraRecord } : {}), ...(cardDebtPaid ? { cardDebtPaid } : {}), fitnessCost: action.fitnessCost || 0, ...(investment ? { investment } : {}), ...(id === 'applyInternship' && options.positionId ? { position: { id: options.positionId, title: POSITIONS[options.positionId].title } } : {}) }, command.commandId);
   }
   function pendingLibraryStudy(state) {
     const last = state?.history.at(-1);
@@ -1009,6 +1022,31 @@
     if (pending.id === 'zhouNingMeet') {
       next.relationships = relationships.meet(state, choiceId === 'discuss');
       entry.relationship = { characterId: 'zhouNing', kind: 'meet', gained: next.relationships.zhouNing.familiarity, familiarity: next.relationships.zhouNing.familiarity, description: '你与周宁建立了联系。以后可以从人物关系网找他一起学习。' };
+    } else if (pending.id === 'aquariumVolunteerMeet') {
+      const met = npcCast.meet(state, 'yuZhiwei', { familiarity: 14 });
+      next.relationships = met.relationships;
+      entry.relationship = { characterId: 'yuZhiwei', kind: 'meet', gained: 14, familiarity: 14, description: '你与余知微建立了联系。以后可以在南门、活动中心或图书馆找她。' };
+    } else if (pending.id === 'yuZhiweiConfession' && choiceId === 'accept') {
+      const person = npcCast.get(next, 'yuZhiwei');
+      if (person) {
+        next.relationships = npcCast.set(next, 'yuZhiwei', {
+          ...person,
+          romance: { status: 'dating', initiator: 'npc', sinceTerm: state.term },
+          memories: [...new Set([...person.memories, 'romance_yuZhiwei'])]
+        }).relationships;
+        entry.relationship = { characterId: 'yuZhiwei', kind: 'romance', gained: 0, familiarity: person.familiarity, description: '你接受了余知微的告白，你们开始交往。' };
+      }
+    } else if (pending.id === 'yuZhiweiConfession' && choiceId === 'decline') {
+      const person = npcCast.get(next, 'yuZhiwei');
+      if (person) {
+        const familiarity = Math.max(0, person.familiarity - 20);
+        next.relationships = npcCast.set(next, 'yuZhiwei', {
+          ...person,
+          familiarity,
+          memories: [...new Set([...person.memories, 'yuZhiweiDeclined'])]
+        }).relationships;
+        entry.relationship = { characterId: 'yuZhiwei', kind: 'romance', gained: familiarity - person.familiarity, familiarity, description: '你把话说清楚，和余知微先做朋友。她需要一点时间，相识度下降了。' };
+      }
     } else if (pending.id === 'zhouNingPresentation' && choiceId !== 'later') {
       const relation = relationships.read(state);
       const before = relation.zhouNing;
@@ -1624,7 +1662,7 @@
   }
 
   function getRelationships(state) { return relationships.read(state); }
-  function companionAvailability(state, actionId, investment, legacyStudyLimit = false) {
+  function companionAvailability(state, actionId, investment, legacyStudyLimit = false, sickVisitVersion = 1) {
     if (!state || state.phase !== 'playing') return { ok: false, reason: '请先完成当前事件、考试或学期流程' };
     if (activeMilitary(state)) return { ok: false, reason: '请先完成军训汇演' };
     if (!relationships.ACTIVITIES[actionId]) return { ok: false, reason: '这个活动暂时不能安排同行' };
@@ -1633,11 +1671,11 @@
     if (relation.interactions >= 4 && actionId !== 'treatment') return { ok: false, reason: '这学期的四次同行已经安排完，仍可以坐下来聊聊天' };
     const current = relationships.life(state);
     if (current.energy < relationships.ACTIVITIES[actionId].effort) return { ok: false, reason: '周宁有点累，想先散步或休息一会儿' };
-    const check = availability(state, actionId, investment, undefined, legacyStudyLimit);
+    const check = availability(state, actionId, investment, undefined, legacyStudyLimit, sickVisitVersion);
     if (!check.ok && check.reason === '这项行动的收益已经到头了' && relationships.ACTIVITIES[actionId].recovery && current.energy < 100) {
       const profile = getActionInvestment(state, actionId);
-      const preview = profile && previewActionInvestment(state, actionId, investment);
-      return resourceCheck(state, preview?.effect || fitnessAdjustedEffect(state, getAction(state, actionId), actionId));
+      const preview = profile && previewActionInvestment(state, actionId, investment, sickVisitVersion);
+      return resourceCheck(state, preview?.effect || fitnessAdjustedEffect(state, getAction(state, actionId, sickVisitVersion), actionId));
     }
     return check;
   }
@@ -1703,7 +1741,7 @@
   }
   function zhouNingCandidates(state) {
     if (!state || !relationships.read(state).zhouNing) return [];
-    const result = Object.entries(relationships.ACTIVITIES).filter(([id]) => companionAvailability(state, id, undefined, true).ok).map(([id, item]) => ({ id, label: item.label }));
+    const result = Object.entries(relationships.ACTIVITIES).filter(([id]) => companionAvailability(state, id, undefined, true, 0).ok).map(([id, item]) => ({ id, label: item.label }));
     if (zhouNingAvailability(state, 'presentation', undefined, 2).ok) result.push({ id: 'presentation', label: '陪周宁练习课程展示' });
     return result;
   }
@@ -1764,6 +1802,7 @@
     if (!result.ok) return result;
     const next = withAgent(result.state, { ...saved, proposal: null, messages: [...saved.messages, { role: 'user', content: '好，就这样安排。', term: state.term }, { role: 'assistant', content: proposal.id === 'presentation' ? '谢谢你愿意听我讲，我把准备的内容拿出来。' : relationships.afterActivity(proposal.id), term: state.term }].slice(-12) });
     if (result.entry.investment) command.investment = result.entry.investment.amount;
+    if (result.entry.command.sickVisitVersion) command.sickVisitVersion = result.entry.command.sickVisitVersion;
     return commit(state, next, command, result.entry, check.commandId);
   }
   function validateState(state) {
@@ -1777,6 +1816,8 @@
       const before = state;
       const args = { commandId: command.commandId || 'replay:' + index, expectedRevision: state.revision, eventInstanceId: command.eventInstanceId, investment: command.investment, extra: command.extra, positionId: command.positionId, economyStartTerm, relationshipVersion: command.relationshipVersion || 0, companionId: command.companionId, characterVersion: command.characterVersion || 0, proposalRevision: command.proposalRevision, agentProposalRevision: command.agentProposalRevision, zhouCameo: command.zhouCameo, npcCastVersion: command.npcCastVersion || 0, npcId: command.npcId, npcSupportVersion: command.npcSupportVersion || 0, npcEmotionVersion: command.npcEmotionVersion || 0 };
       args.legacyStudyLimit = !state.history.some(entry => entry.term === state.term && entry.command.operation === 'submitLibraryStudy');
+      // Older visit commands preserve their original fitness cost when replayed.
+      args.sickVisitVersion = command.sickVisitVersion ?? 0;
       const handlers = { executeAction: () => executeAction(state, command.id, args), purchaseGrowth: () => purchaseGrowth(state, command.id, args), completeBasketball: () => completeBasketball(state, command.hits, args), submitEventChoice: () => submitEventChoice(state, command.id, args), selectCourses: () => selectCourses(state, command.id, args), chooseBudget: () => chooseBudget(state, command.id, args), beginExam: () => beginExam(state, args), updateExamAnswers: () => updateExamAnswers(state, command.id, args), submitExam: () => submitExam(state, command.id, args), cheatExam: () => cheatExam(state, args), endTerm: () => endTerm(state, args), continueGame: () => continueGame(state, args), chooseEnding: () => chooseEnding(state, command.id, args), chatWithNpc: () => chatWithNpc(state, { identityId: command.identityId, quality: command.quality }, args), setTargetPosition: () => setTargetPosition(state, command.id, args), settleInternship: () => settleInternship(state, args) };
       handlers.beginNpcConversation = () => api.beginNpcConversation(state, command.data, args);
       handlers.endNpcConversation = () => api.endNpcConversation(state, command.data, args);
@@ -1786,6 +1827,7 @@
       handlers.finishLibraryStudy = () => finishLibraryStudy(state, command.id, args);
       const storyOptions = { ...args, replayLegacyStory: command.data?.storyVersion === undefined };
       handlers.resolveNpcProposal = () => api.resolveNpcProposal(state, command.data, storyOptions);
+      handlers.confessNpc = () => api.confessNpc(state, command.data, args);
       handlers.runNpcStory = () => api.runNpcStory(state, command.data, storyOptions);
       handlers.attachNpcToEvent = () => api.attachNpcToEvent(state, command.npcId, args);
       handlers.interactWithAnimal = () => interactWithAnimal(state, command.data, args);

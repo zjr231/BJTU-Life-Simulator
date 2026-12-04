@@ -14,7 +14,7 @@
   <meta name="format-detection" content="telephone=no">
   <link rel="preload" as="image" href="assets/campus-map-20261124.webp" fetchpriority="high">
   <link rel="preload" as="image" href="assets/start-screen-campus.webp">
-  <link rel="stylesheet" href="styles.css?v=20261201-npc-guidance-landscape">
+  <link rel="stylesheet" href="styles.css?v=20261203-yu-zhiwei">
 </head>
 <body>
   <section class="start-screen" id="startScreen" aria-label="北交人生启动页">
@@ -59,7 +59,6 @@
       <div class="map-layer" id="mapLayer">
         <img class="map-art" src="assets/campus-map-20261124.webp" alt="北交大主校区地点交互地图" fetchpriority="high" decoding="async">
         <div class="map-wash"></div>
-        <div class="npc-layer" id="npcLayer"></div>
         <div class="animal-layer" id="animalLayer" hidden></div>
 
         <button class="map-hotspot hotspot-activity" data-place="activity" aria-label="进入学生活动中心">
@@ -369,7 +368,7 @@
     <dialog class="basketball-dialog" id="basketballDialog" aria-label="投篮小游戏">
       <div class="basketball-shell">
         <div class="basketball-hud">
-          <div class="basketball-companion" id="basketballCompanionNotice" hidden><img src="assets/characters/zhou-ning-casual-v1.png" alt="周宁"><span>周宁在场边帮你捡球</span></div>
+          <div class="basketball-companion" id="basketballCompanionNotice" hidden><img alt="" hidden><span></span></div>
           <div class="basketball-stat"><span>时间</span><b id="basketballTime">60</b></div>
           <div class="basketball-stat"><span>得分</span><b id="basketballScore">0</b></div>
           <div class="basketball-stat"><span>命中</span><b id="basketballHits">0</b></div>
@@ -390,6 +389,7 @@
           <div class="animal-portrait" aria-hidden="true">
             <div class="animal-reaction">
               <canvas id="animalMotionCanvas" class="animal-motion-canvas" hidden></canvas>
+              <span class="animal-cat-preview"></span>
               <span class="animal-frame animal-frame-alert"></span>
               <span class="animal-frame animal-frame-calm"></span>
               <span class="animal-frame animal-frame-petted"></span>
@@ -495,22 +495,22 @@
     <footer><span data-dev-notice role="status" aria-live="polite">修改仅影响测试副本 · Esc 关闭</span></footer>
   </dialog>
   <audio id="catHissAudio" src="assets/animals/cat-hiss.wav" preload="auto" hidden></audio>
-  <script defer src="config.js?v=20261130-doc-baseline"></script>
+  <script defer src="config.js?v=20261203-npc-outfits"></script>
   <script defer src="courses.js?v=20261130-doc-baseline"></script>
   <script defer src="rng.js?v=20261130-doc-baseline"></script>
-  <script defer src="relationships.js?v=20261130-doc-baseline"></script>
-  <script defer src="npc-cast.js?v=20261201-animal-integration"></script>
-  <script defer src="npc-support.js?v=20261130-doc-baseline"></script>
-  <script defer src="character-agent.js?v=20261201-animal-integration"></script>
-  <script defer src="npc-director.js?v=20261130-doc-baseline"></script>
-  <script defer src="npc-game.js?v=20261201-animal-integration"></script>
-  <script defer src="character-scene.js?v=20261201-animal-integration"></script>
-  <script defer src="state-validation.js?v=20261130-doc-baseline"></script>
-  <script defer src="game.js?v=20261130-doc-baseline"></script>
+  <script defer src="relationships.js?v=20261203-npc-outfits"></script>
+  <script defer src="npc-cast.js?v=20261203-npc-outfits"></script>
+  <script defer src="npc-support.js?v=20261203-npc-outfits"></script>
+  <script defer src="character-agent.js?v=20261203-npc-outfits"></script>
+  <script defer src="npc-director.js?v=20261203-npc-outfits"></script>
+  <script defer src="npc-game.js?v=20261203-npc-outfits"></script>
+  <script defer src="character-scene.js?v=20261203-npc-outfits"></script>
+  <script defer src="state-validation.js?v=20261203-npc-outfits"></script>
+  <script defer src="game.js?v=20261203-npc-outfits"></script>
   <script defer src="save.js?v=20261130-doc-baseline"></script>
   <script defer src="audio.js?v=20261130-doc-baseline"></script>
   <script defer src="sms.js?v=20261130-doc-baseline"></script>
-  <script defer src="animals.js?v=20261201-animal-integration"></script>
+  <script defer src="animals.js?v=20261202-cat-media"></script>
   <script defer src="season.js?v=20261130-doc-baseline"></script>
   <script defer src="vendor/planck.min.js?v=20261130-doc-baseline"></script>
   <script defer src="basketball.js?v=20261130-doc-baseline"></script>
@@ -518,6 +518,7 @@
   <script defer src="developer-panel.js?v=20261130-doc-baseline"></script>
   <script defer src="npc-account.js?v=20261201-npc-connection"></script>
   <script defer src="playthrough.js?v=20261130-doc-baseline"></script>
-  <script defer src="app.js?v=20261201-npc-guidance-landscape"></script>
+  <script defer src="analytics.js?v=20261202-analytics"></script>
+  <script defer src="app.js?v=20261203-npc-outfits"></script>
 </body>
 </html>

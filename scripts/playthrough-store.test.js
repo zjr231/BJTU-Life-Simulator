@@ -7,6 +7,7 @@ const { DatabaseSync } = require('node:sqlite');
 const game = require('../game.js');
 const { createService } = require('./npc-server.js');
 const { openPlaythroughs, exportPlaythroughs } = require('./playthrough-store.js');
+const { openEvents } = require('./event-store.js');
 
 const first = '1'.repeat(32), second = '2'.repeat(32);
 function freshman() { return game.createGame({ seed: 'archive', nickname: '测试同学' }); }
@@ -149,4 +150,38 @@ test('只接收同源写入，拒绝超大存档、中途反馈、无效栏位�
     assert.equal((await post(body)).status, 400);
   }
   assert.equal((await post(manual)).status, 200);
+});
+
+test('导出新增 player_events.jsonl，旧库缺统计表时跳过而不报错', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bjtu-events-export-'));
+  const file = path.join(dir, 'playthroughs.sqlite');
+  const saves = openPlaythroughs(file);
+  saves.close();
+  const events = openEvents(file, { now: () => Date.now() });
+  events.record({
+    eventId: 'e'.repeat(32), anonymousPlayerId: 'a'.repeat(32), sessionId: 'b'.repeat(32),
+    eventType: 'page_open', occurredAt: Date.now(), payload: { path: '/' }
+  });
+  events.close();
+  const output = exportPlaythroughs(file, dir);
+  const rows = fs.readFileSync(path.join(output, 'player_events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].event_type, 'page_open');
+  assert.equal(rows[0].ip_hash, null);
+
+  const legacy = path.join(dir, 'legacy.sqlite');
+  const db = new DatabaseSync(legacy);
+  db.exec(`CREATE TABLE game_saves (
+    run_id TEXT NOT NULL, snapshot_id TEXT NOT NULL, kind TEXT NOT NULL, slot INTEGER,
+    revision INTEGER NOT NULL, term INTEGER NOT NULL, phase TEXT NOT NULL, ending TEXT,
+    saved_at INTEGER NOT NULL, received_at INTEGER NOT NULL, state_json TEXT NOT NULL,
+    PRIMARY KEY (run_id, snapshot_id));
+    CREATE TABLE game_feedback_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, snapshot_id TEXT NOT NULL,
+      source TEXT NOT NULL, suggestion TEXT NOT NULL, received_at INTEGER NOT NULL);`);
+  db.close();
+  const legacyOut = exportPlaythroughs(legacy, dir);
+  assert.equal(fs.existsSync(path.join(legacyOut, 'player_events.jsonl')), false);
+  assert.ok(fs.existsSync(path.join(legacyOut, 'game_saves.jsonl')));
+  fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -21,6 +21,8 @@ const version2Tasks = {
   chat: { output: 'json', tokens: 400, instruction: '以该人物身份回答玩家最后一句。正常回答返回 JSON 对象，包含 say 和 intent。情绪可填 emotion，使用词表、强度 1 至 3 或无明显波动、依据不足。' },
   invitation: { output: 'json', tokens: 250, instruction: '按当前相遇场景说一句话，返回带 say 和 intent 的 JSON 对象。没有可确认的活动时 intent 为 none。' },
   recallEvidence: { output: 'json', tokens: 300, instruction: '从资料中选择有依据的原话编号。返回 JSON 对象，包含 use 数组、quote 编号或空字符串和 term 词语或空字符串。不能编编号。' },
+  recallSelection: { output: 'json', tokens: 400, instruction: '按玩家的问题挑选相关来源。返回 JSON，包含 status、groups 和可选的 quoteId。编号必须来自给定资料。' },
+  recallReview: { output: 'json', tokens: 500, instruction: '按给定分项核对来源。返回 JSON，包含 v 数组和可选的 add。禁止编造来源或输出角色台词。' },
   roundFacts: { output: 'array', tokens: 1000, instruction: '仅提取所给对话明确支持的事实，区分说话人、提议和已确认事项。返回 JSON 数组，每项是 [分类号,主体,简短事实,[原话编号]]。没有事实返回 []。' },
   roundSummary: { output: 'text', tokens: 250, instruction: '为已经结束的一次见面撰写摘要。区分说话人、明确约定、礼貌和事实，最多 180 个字符。只输出正文。' },
   summary: { output: 'text', tokens: 250, instruction: '更新累计摘要，按说话人区分原话、偏好和更正，最多 180 个字符。只输出正文。' },
@@ -40,7 +42,13 @@ function validVersion2Request(body, profile) {
   const fields = { version: oneOf([2]), kind: oneOf(Object.keys(version2Tasks)), npcId: oneOf([profile.id]), messages: transcript };
   if (!dialogueTask(body.kind)) return body.messages.slice(1).every(row => row.role === 'user') && record(fields)(body);
   const allowed = oneOf([...profile.activities, profile.storyId, 'joinEvent']);
-  return record({ ...fields, candidates: list(profile.activities.length + 2, allowed), allowFarewell: bool, allowLookup: bool })(body)
+  const format = {
+    ...(Object.hasOwn(body, 'allowBasis') && { allowBasis: oneOf([true]) }),
+    ...(Object.hasOwn(body, 'parts') && { parts: oneOf([1, 2, 3]) })
+  };
+  if ((body.allowBasis || body.parts) && (body.kind !== 'chat' || !body.allowFarewell)) return false;
+  if (body.parts && (body.allowLookup || body.allowBasis)) return false;
+  return record({ ...fields, ...format, candidates: list(profile.activities.length + 2, allowed), allowFarewell: bool, allowLookup: bool })(body)
     && new Set(body.candidates).size === body.candidates.length
     && (!body.allowLookup || body.allowFarewell) && (body.kind === 'chat' || !body.allowFarewell);
 }
@@ -57,11 +65,13 @@ function modelVersion2Request(body) {
     if (profile.persona?.personality) instructions.push(profile.persona.personality.join('\n'));
     const candidates = body.candidates.map(id => id + '（' + (id === profile.storyId ? profile.goal : id === 'joinEvent' ? '共同参与事件' : cast.activityLabel(profile.id, id)) + '）');
     instructions.push('正式候选为 ' + (candidates.join('、') || '无') + '。仅可使用候选 ID 或 none，等待玩家确认。');
-    if (body.allowFarewell) instructions.push('必须填写 farewell。取 none、suggest、offense 或 harassment。告别时 intent 必须为 none。');
-    if (body.kind === 'chat') instructions.push(body.allowFarewell
+    if (body.allowFarewell) instructions.push('farewell 取 none、suggest、offense 或 harassment。告别时 intent 必须为 none。');
+    if (body.parts) instructions.push('按资料中的分项顺序输出 ' + body.parts + ' 项。多项答复以 parts 字符串数组替代 say。');
+    else if (body.kind === 'chat') instructions.push(body.allowFarewell
       ? '正常回复的 JSON 示例：{"say":"今天挺顺利。","intent":"none","emotion":"无明显波动","farewell":"none"}。'
       : 'JSON 示例：{"say":"今天挺顺利。","intent":"none","emotion":"无明显波动"}。');
-    if (body.allowLookup) instructions.push('若回答依赖过去却缺少依据，可以只输出 JSON 检索请求，包含 kind 为 memory_lookup、subject、topic、query 和可选的布尔值 verbatim。');
+    if (body.allowBasis) instructions.push('直接答复需附 basis，格式按会话资料中的首轮规范。只使用已列出的来源。');
+    if (body.allowLookup) instructions.push('若回答依赖过去却缺少依据，可以只输出 JSON 检索请求，kind 为 memory_lookup。单项可使用 subject、topic、query 和可选的 verbatim，多项按会话资料中的 asks 格式。');
   }
   return { model: MODEL, thinking: { type: 'disabled' }, max_tokens: task.tokens, stream: false,
     ...(task.output === 'json' && { response_format: { type: 'json_object' } }),
@@ -75,11 +85,15 @@ function validReply(body, reply) {
   if (body.kind === 'summary' || body.kind === 'roundSummary') return reply.trim().length <= 180 && !/^[{\[<`]/.test(reply.trim());
   if (body.version !== 2) return !!agent.parse(reply, body.context.candidates.map(id => ({ id })), body.npcId, false);
   if (dialogueTask(body.kind)) return !!agent.parseOnlineReply(reply.trim(), body.candidates.map(id => ({ id })), body.npcId,
-    { usesEmotion: body.kind === 'chat', allowFarewell: body.allowFarewell, allowLookup: body.allowLookup });
+    { usesEmotion: body.kind === 'chat', allowFarewell: body.allowFarewell, allowLookup: body.allowLookup, expectedParts: body.parts ?? null, allowBasis: body.allowBasis });
   let value;
   try { value = JSON.parse(reply.trim().replace(/^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/i, '$1')); } catch { return false; }
   if (body.kind === 'roundFacts') return Array.isArray(value) && value.length <= 6
     && value.every(row => Array.isArray(row) && row.length === 4);
+  if (body.kind === 'recallSelection') return !!value && !Array.isArray(value)
+    && ['matched', 'ambiguous', 'missing'].includes(value.status) && list(3, group => group !== null && typeof group === 'object')(value.groups);
+  if (body.kind === 'recallReview') return !!value && !Array.isArray(value)
+    && list(3, row => row !== null && typeof row === 'object')(value.v);
   return !!value && typeof value === 'object' && !Array.isArray(value) && list(12, string(40, true))(value.use)
     && (value.quote === undefined || string(240)(value.quote)) && (value.term === undefined || string(40)(value.term));
 }

@@ -33,10 +33,10 @@ function roundtrip(state) {
 }
 const band = energy => energy <= 0 ? 0 : energy <= 5 ? 1 : energy <= 10 ? 2 : energy <= 15 ? 3 : energy <= 20 ? 4 : 5;
 
-test('每个行动都显式声明体能消耗：消耗精力的行动至少扣 1 点，休息与散步不扣', () => {
+test('每个行动都显式声明体能消耗，普通开药不扣体能', () => {
   for (const [id, action] of Object.entries(game.ACTIONS)) {
     assert.ok(Number.isInteger(action.fitnessCost) && action.fitnessCost >= 0, id);
-    assert.equal(action.fitnessCost, band(action.energy), id);
+    assert.equal(action.fitnessCost, id === 'sickVisit' ? 0 : band(action.energy), id);
   }
   assert.equal(game.ACTIONS.rest.fitnessCost, 0);
   assert.equal(game.ACTIONS.walk.fitnessCost, 0);
@@ -59,21 +59,23 @@ test('每个事件选项都显式声明体能消耗，按有效精力分档，�
   assert.deepEqual(game.EVENTS.zhouNingMeet.choices.map(choice => choice.id), ['discuss', 'later']);
   assert.deepEqual(game.EVENTS.zhouNingPresentation.choices.map(choice => choice.id), ['outline', 'rehearse', 'encourage', 'later']);
   assert.deepEqual(game.EVENTS.internshipMilestone.choices.map(choice => choice.id), ['settle', 'continue']);
-  assert.equal(total, 121);
+  assert.deepEqual(game.EVENTS.aquariumVolunteerMeet.choices.map(choice => choice.id), ['join']);
+  assert.deepEqual(game.EVENTS.yuZhiweiDate.choices.map(choice => choice.id), ['walk', 'sit']);
+  assert.equal(total, 126);
   assert.equal(game.EVENTS.military1.choices.find(choice => choice.id === 'join').fitnessCost, 4);
   assert.equal(game.EVENTS.night.choices.find(choice => choice.id === 'join').fitnessCost, 1);
   assert.equal(game.EVENTS.military2.choices.every(choice => choice.fitnessCost === 0), true);
 });
 
-test('执行行动按声明扣除体能；锻炼、体检、休息、散步的恢复量大于消耗', () => {
-  const plain = ['study', 'tutoring', 'selfStudy', 'furtherStudy', 'work', 'jobPreparation', 'chat', 'applyProject', 'projectWork', 'applyClub', 'clubWork', 'applyInternship', 'internshipWork', 'sickVisit', 'alumniVolunteer', 'show'];
+test('执行行动按声明扣除体能，恢复类行动结算后的体能增加', () => {
+  const plain = ['study', 'tutoring', 'selfStudy', 'furtherStudy', 'work', 'jobPreparation', 'chat', 'applyProject', 'projectWork', 'applyClub', 'clubWork', 'applyInternship', 'internshipWork', 'alumniVolunteer', 'show'];
   for (const id of plain) {
     const state = { ...actionableState(id), fitness: 50 };
     const result = game.executeAction(state, id, id === 'applyInternship' ? { positionId: 'qiandu_testdev' } : {});
     assert.equal(result.ok, true, id + ': ' + result.reason);
     assert.equal(result.changes.fitness, -game.getAction(state, id).fitnessCost, id);
   }
-  for (const id of ['exercise', 'checkup', 'rest', 'walk', 'gym', 'teamSport', 'soloSport']) {
+  for (const id of ['exercise', 'checkup', 'sickVisit', 'rest', 'walk', 'gym', 'teamSport', 'soloSport']) {
     const state = { ...actionableState(id), fitness: 50 };
     const action = game.getAction(state, id);
     const result = game.executeAction(state, id);

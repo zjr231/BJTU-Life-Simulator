@@ -51,7 +51,7 @@ test('保留主分支的毕业方向与全部专业、固定人物、登录及�
   assert.equal(game.BACKGROUNDS.reduce((sum, background) => sum + background.majors.length, 0), 12);
   assert.equal(Object.keys(game.SUBJECTS).length, 21);
   assert.ok(require('./sms.js'));
-  assert.deepEqual(Object.keys(game.npcCast.PROFILES), ['zhouNing', 'chenTeacher', 'linXia']);
+  assert.deepEqual(Object.keys(game.npcCast.PROFILES), ['zhouNing', 'chenTeacher', 'linXia', 'yuZhiwei']);
   assert.ok(require('./scripts/deepseek-relay.js'));
   assert.ok(game.AI_CHAT.relay);
   assert.equal(Object.hasOwn(state, 'relationships'), false);

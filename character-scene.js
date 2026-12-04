@@ -34,6 +34,10 @@
     }
     return directory + fallbackPose + '.webp';
   }
+  function portraitAtPlace(profile, place) {
+    const portraits = profile.portraitsByPlace;
+    return portraits && Object.hasOwn(portraits, place) ? portraits[place] : profile.portrait;
+  }
   const h = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   function render(view) {
     const name=h(view.profile.name),identity=h(view.profile.identity||'同年级同学');
@@ -51,7 +55,7 @@
     }
     const portrait = view.profile.id === 'linXia' && view.place
       ? linXiaPortrait(view.place, view.chat && alreadySpoken ? view.emotion : null, view.chat ? 'neutral' : 'happy-mild')
-      : view.profile.portrait;
+      : portraitAtPlace(view.profile, view.place);
     if (view.pendingText) messages.push({ role: 'user', content: view.pendingText, key: 'pending:' + view.pendingText });
     const messageText = item => item.role === 'assistant' && view.typingReply && item.key === view.typingReply.key
       ? '<span class="vn-sr-only">' + h(item.content) + '</span><span id="vnTypingText" aria-hidden="true">' + h(view.typingReply.visible) + '</span>'
@@ -73,7 +77,7 @@
     const dossier = view.profileOpen ? '<section class="vn-dossier" aria-label="' + name + '的人物资料"><h3>' + name + ' · ' + identity + '</h3><p>' + h(view.profile.description) + '</p><dl>' + abilityRow + '<dt>喜欢</dt><dd>' + h(view.profile.preference) + '</dd><dt>擅长</dt><dd>' + h(view.profile.strength) + '</dd><dt>最近的目标</dt><dd>' + h(view.goal) + '</dd><dt>现在的状态</dt><dd>' + h(view.status) + '</dd></dl><h3>你们的共同经历</h3><ul>' + view.memories.map(memory => '<li>' + h(memory) + '</li>').join('') + '</ul><button type="button" data-vn-ui="profile">收起资料</button></section>' : '';
     const sidebar = view.studyReview ? '' : '<aside class="vn-choices" aria-label="回应' + name + '"><div class="vn-choices-label">' + h(view.choiceTitle || '你想怎么回应？') + '</div>' + choices + '</aside>';
     const dialogueControls = view.studyReview ? '<div class="vn-study-actions">' + choices + '</div>' : chat;
-    return '<div class="vn-scene' + (usesConversationPanel ? ' has-chat' : '') + (view.studyReview ? ' has-study-review' : '') + (view.inputLocked ? ' has-pending-farewell' : '') + '"><img class="vn-background" fetchpriority="high" decoding="async" src="' + h(view.background || view.profile.background) + '" alt=""><div class="vn-shade"></div><header class="vn-header"><div class="vn-location"><span>北交人生 · 校园日常</span><b>' + h(view.location) + '</b></div><div class="vn-toolbar">' + (view.met ? '<button type="button" data-vn-ui="profile">人物与经历</button>' : '') + '<button type="button" data-vn-ui="history">回看</button><button type="button" data-vn-ui="save">保存</button>' + (view.canClose ? '<button type="button" data-vn-ui="close">' + (view.chat ? '直接离开' : '关闭') + '</button>' : '') + '</div></header><div class="vn-character"><img src="' + h(portrait) + '" alt="' + name + ' · ' + identity + '"></div><div class="vn-relationship"><span>' + h(view.stage) + '</span>' + (view.met ? '<b>相识度 ' + view.familiarity + ' / 100</b><small>' + h(view.status) + '</small>' : '<small>一段新的相识</small>') + '</div>' + dossier + chatHistory + sidebar
+    return '<div class="vn-scene' + (usesConversationPanel ? ' has-chat' : '') + (view.studyReview ? ' has-study-review' : '') + (view.inputLocked ? ' has-pending-farewell' : '') + '"><img class="vn-background" fetchpriority="high" decoding="async" src="' + h(view.background || view.profile.background) + '" alt=""><div class="vn-shade"></div><header class="vn-header"><div class="vn-location"><span>北交人生 · 校园日常</span><b>' + h(view.location) + '</b></div><div class="vn-toolbar">' + (view.met ? '<button type="button" data-vn-ui="profile">人物与经历</button>' : '') + '<button type="button" data-vn-ui="history">回看</button><button type="button" data-vn-ui="save">保存</button>' + (view.canClose ? '<button type="button" data-vn-ui="close">' + (view.chat ? '直接离开' : '关闭') + '</button>' : '') + '</div></header><div class="vn-character"><img class="vn-character-portrait" fetchpriority="high" decoding="async" src="' + h(portrait) + '" alt="' + name + ' · ' + identity + '"></div><div class="vn-relationship"><span>' + h(view.stage) + '</span>' + (view.met ? '<b>相识度 ' + view.familiarity + ' / 100</b><small>' + h(view.status) + '</small>' : '<small>一段新的相识</small>') + '</div>' + dossier + chatHistory + sidebar
       + '<section class="vn-dialogue' + (usesConversationPanel ? ' is-chat' : '') + '" aria-label="' + name + '的对话"><div class="vn-speaker"><strong>' + name + '</strong><span>' + identity + '</span>' + (view.chat ? '<small class="vn-chat-hint">上翻查看前文</small>' : '') + '</div>' + conversation + dialogueControls + '<p class="vn-context" role="status">' + h(view.detail || '可以自由聊天，也可以选择右侧回应。') + '</p></section></div>';
   }
   function renderMeeting({ scene, step, profile, returned, background, place }) {
@@ -93,7 +97,7 @@
       ? '<div class="npc-meet-case is-revealed" role="img" aria-label="浅灰色耳机盒，盒盖贴着小橘子"><span aria-hidden="true"></span></div>' : '';
     const subject = item
       ? '<button type="button" class="npc-meet-pick" data-meet-step="item" data-meet-option="inspect">' + itemArt + '<span>' + h(scene.pickLabel || '捡起来看看') + '</span></button>'
-      : '<div class="npc-meet-arrival"><img class="npc-meet-portrait" src="' + h(portrait) + '" alt="' + h(displayName) + '">'
+      : '<div class="npc-meet-arrival"><img class="npc-meet-portrait" fetchpriority="high" decoding="async" src="' + h(portrait) + '" alt="' + h(displayName) + '">'
         + foundArt + '</div>';
     const detail = foundOwner ? scene.arrival : step === 'farewell' ? scene.returned : '';
     const later = '<button type="button" class="npc-meet-later" data-meet-step="' + h(step) + '" data-meet-option="later">稍后</button>';
@@ -108,21 +112,21 @@
     const label = help ? askForHelp : seat ? scene.ask : '开始自习';
     const choices = '<button type="button" class="npc-meet-choice" data-library-scene="' + h(step)
       + '" data-revision="' + h(revision) + '"' + (locked ? ' disabled' : '') + '>' + h(label) + '</button>';
-    const subject = '<div class="npc-meet-arrival"><img class="npc-meet-portrait" src="' + h(profile.portrait)
+    const subject = '<div class="npc-meet-arrival"><img class="npc-meet-portrait" fetchpriority="high" decoding="async" src="' + h(profile.portrait)
       + '" alt="' + h(seat ? '靠窗的同学' : profile.name) + '"></div>';
     const later = help ? '' : '<button type="button" class="npc-meet-later" data-library-scene="later" data-revision="' + h(revision) + '">稍后</button>';
     return renderMeetingFrame({ step, background, subject, displayName, detail, line, choices, later, closing });
   }
   function renderMeetingFrame({ step, background, subject, displayName, detail, line, choices, later, closing }) {
     return '<section class="npc-meet-scene" data-meet-view="' + h(step) + '">'
-      + '<img class="vn-background npc-meet-background" src="' + h(background) + '" alt="">'
+      + '<img class="vn-background npc-meet-background" fetchpriority="high" decoding="async" src="' + h(background) + '" alt="">'
       + '<div class="npc-meet-art">' + subject + '</div>'
       + '<div class="npc-meet-panel"><h3 id="npcMeetHeading" tabindex="-1">' + h(displayName) + '</h3>'
       + (detail ? '<p class="npc-meet-detail">' + h(detail) + '</p>' : '')
       + '<p>' + h(line) + '</p>' + (closing ? '<p class="npc-meet-detail">' + h(closing) + '</p>' : '')
       + (choices ? '<div class="npc-meet-choices">' + choices + '</div>' : '') + '</div>' + later + '</section>';
   }
-  const api = { render, renderMeeting, renderLibraryMeeting, linXiaPortrait };
+  const api = { render, renderMeeting, renderLibraryMeeting, linXiaPortrait, portraitAtPlace };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CampusCharacterScene = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

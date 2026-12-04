@@ -5,13 +5,15 @@ const path = require('node:path');
 const os = require('node:os');
 const { openAccounts } = require('./npc-accounts.js');
 const { openPlaythroughs } = require('./playthrough-store.js');
+const { openEvents } = require('./event-store.js');
 const { createService } = require('./npc-server.js');
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const pages = new Set(['index.html', ...Array.from(html.matchAll(/(?:src|href)="([^"?#]+)(?:\?[^"]*)?"/g), m => m[1])]);
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
-  '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.wav': 'audio/wav' };
+  '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.wav': 'audio/wav',
+  '.ico': 'image/x-icon', '.json': 'application/json' };
 
 function servePage(req, res) {
   let name;
@@ -28,9 +30,11 @@ function servePage(req, res) {
 }
 
 const data = path.join(os.homedir(), '.bjtu-life-preview');
+const database = path.join(data, 'playthroughs.sqlite');
 const store = openAccounts(path.join(data, 'accounts.sqlite'));
-const playthroughs = openPlaythroughs(path.join(data, 'playthroughs.sqlite'));
-const server = createService({ store, playthroughs, servePage, apiKey: process.env.DEEPSEEK_API_KEY });
+const playthroughs = openPlaythroughs(database);
+const events = openEvents(database);
+const server = createService({ store, playthroughs, events, servePage, apiKey: process.env.DEEPSEEK_API_KEY });
 server.listen(Number(process.env.NPC_PORT || 8765), '127.0.0.1', () => {
   console.log('本机试玩 http://127.0.0.1:' + server.address().port + '/');
   console.log('试玩数据 ' + path.join(data, 'playthroughs.sqlite'));
