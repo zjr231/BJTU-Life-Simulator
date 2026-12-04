@@ -43,7 +43,7 @@ test('每个猫偶遇可取得对应个体的图集，过期后才重选', () =>
   }
 });
 
-test('六只猫各有常驻位置，互动后继续留在地图，鹅仍会出现和离开', () => {
+test('六只猫各有常驻位置，互动后继续留在地图，鹅会立即出现并持续停留', () => {
   const encounters = animals.createSystem(0, () => 0, { keepCatsOnMap: true });
   const cats = encounters.residentCats;
   assert.deepEqual(cats.map(cat => cat.catId), Object.keys(animals.CATS));
@@ -51,15 +51,17 @@ test('六只猫各有常驻位置，互动后继续留在地图，鹅仍会出�
   assert.equal(new Set(cats.map(cat => [cat.x, cat.y].join(','))).size, cats.length);
   const jupi = cats.find(cat => cat.catId === 'jupi');
   assert.deepEqual([jupi.x, jupi.y], [23, 66]);
-  assert.equal(encounters.tick(0, true, false), null);
-  const goose = encounters.tick(2500, true, false);
+  const goose = encounters.tick(0, true, false);
   assert.equal(goose.species, 'goose');
   for (const cat of cats) {
     assert.equal(cat.expiresAt, undefined);
     encounters.finish(3000, cat.id);
     assert.equal(encounters.tick(3000, true, false), goose);
   }
-  assert.equal(encounters.tick(goose.expiresAt, true, false), null);
+  const firstExpiry = goose.expiresAt;
+  const extended = encounters.tick(firstExpiry, true, false);
+  assert.equal(extended, goose);
+  assert.equal(extended.expiresAt, firstExpiry + 22000);
   assert.deepEqual(encounters.residentCats, cats);
 });
 

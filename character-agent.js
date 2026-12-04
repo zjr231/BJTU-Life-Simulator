@@ -6,8 +6,10 @@
   const RELAY_MESSAGE_LIMIT = 14;
   const RELAY_CONTENT_LIMIT = 600;
   const EMOTIONS = '开心、逗乐、欣慰、自豪、释然、安心、感激、感动、惊讶、好奇、期待、紧张、担忧、后怕、疑惑、失望、难过、遗憾、懊恼、委屈、烦躁、恼火、不自在、害羞、内疚、为难'.split('、');
-  const POSITIVE_EMOTIONS = new Set(['开心', '逗乐', '欣慰', '自豪', '释然', '安心', '感激', '感动', '期待']);
-  const NEGATIVE_EMOTIONS = new Set(['紧张', '担忧', '后怕', '失望', '难过', '遗憾', '懊恼', '委屈', '烦躁', '恼火', '不自在', '内疚', '为难']);
+  // 教师需要更细的“稳”情绪：赞许、温和、专注、思索、歉意、疲惫不适用于所有人物。
+  const TEACHER_EMOTIONS = [...EMOTIONS, '温和', '赞许', '专注', '思索', '歉意', '疲惫'];
+  const POSITIVE_EMOTIONS = new Set(['开心', '逗乐', '欣慰', '自豪', '释然', '安心', '感激', '感动', '期待', '温和', '赞许']);
+  const NEGATIVE_EMOTIONS = new Set(['紧张', '担忧', '后怕', '失望', '难过', '遗憾', '懊恼', '委屈', '烦躁', '恼火', '不自在', '内疚', '为难', '歉意', '疲惫']);
   // 情绪表首版只按正负处理：惊讶、好奇、疑惑、害羞视作普通交流。
   const OUTSIDE_EMOTION_LIBRARY = '词表外';
   const EMOTION_FIELD = /(?:^|\s)["']?emotion["']?[ \t]*[:：]/i;
@@ -84,7 +86,7 @@
 
   function latestChatEmotion(state, npcId) {
     const latest = state.history?.findLast(entry => dialogueActor(entry) === npcId);
-    return latest && isChatTurn(latest, npcId) ? parseEmotion(latest.dialogue.emotion) : null;
+    return latest && isChatTurn(latest, npcId) ? parseEmotion(latest.dialogue.emotion, emotionList(npcId)) : null;
   }
 
   function meetingScene(dialogue) {
@@ -216,7 +218,7 @@
         if (data.npcId === npcId) records.push(round);
       }
       if (isChatTurn(entry, npcId)) {
-        const emotion = parseEmotion(dialogue.emotion);
+        const emotion = parseEmotion(dialogue.emotion, emotionList(npcId));
         const turn = { ...chatTurn(entry), ...(emotion ? { emotion } : {}) };
         if (round?.npcId === npcId && dialogue.conversationId === round.id) round.turns.push(turn);
         else if (dialogue.conversationId === undefined) legacy.turns.push(turn);
@@ -1026,7 +1028,8 @@
         familiarity: person?.familiarity || 0, npcMood: life.mood, npcEnergy: life.energy, goal: life.goal,
         abilities: cast.abilities(state, npcId), proposal: saved.proposal?.id || '', candidates: candidates.map(item => item.id),
         occasion: occasion?.kind || '', place: occasion?.place || '', event: state.pendingEvent?.id || '',
-        summary: summary?.text || '', turns, lastRemark: last?.role === 'assistant' && last.content !== turns.at(-1)?.reply ? last.content : '',
+        summary: summary?.text || '', turns: turns.map(({ text, reply }) => ({ text, reply })),
+        lastRemark: last?.role === 'assistant' && last.content !== turns.at(-1)?.reply ? last.content : '',
         core: memoryOf(state, npcId)?.core?.text || '', memories: retrieveMemories(state, npcId, text).map(item => item.text),
         notes: summary ? [] : (saved.notes || []).slice(-3).map(item => shortText(item.text, 120)),
         shared: (person?.memories || []).filter(id => Object.hasOwn(cast.MEMORIES, id)).slice(-8)
@@ -1967,22 +1970,26 @@
       + '这项活动要去' + placeName + '。到了' + placeName + '我们再一起安排吧。', intent: 'none', emotion: '无明显波动' };
   }
 
-  function parseEmotion(value) {
+  function emotionList(npcId) {
+    return npcId === 'chenTeacher' ? TEACHER_EMOTIONS : EMOTIONS;
+  }
+
+  function parseEmotion(value, allowed = EMOTIONS) {
     if (value === '无明显波动' || value === '依据不足') return value;
     if (!Array.isArray(value) || value.length < 1 || value.length > 2) return null;
     if (!Array.from(value).every(pair => Array.isArray(pair) && pair.length === 2
-      && (EMOTIONS.includes(pair[0]) || pair[0] === OUTSIDE_EMOTION_LIBRARY)
+      && (allowed.includes(pair[0]) || pair[0] === OUTSIDE_EMOTION_LIBRARY)
       && Number.isInteger(pair[1]) && pair[1] >= 1 && pair[1] <= 3)) return null;
     if (value.length === 2 && value[0][0] === value[1][0]) return null;
     return value.map(([label, strength]) => [label, strength]);
   }
 
-  function parseModelEmotion(value) {
-    const valid = parseEmotion(value);
+  function parseModelEmotion(value, allowed = EMOTIONS) {
+    const valid = parseEmotion(value, allowed);
     if (valid || !Array.isArray(value)) return valid;
     // 在线回复偶尔把状态写成单项数组，或在有效的主情绪后加了不合规的次情绪。
     if (value.length === 1 && ['无明显波动', '依据不足'].includes(value[0]?.[0])) return value[0][0];
-    return value.length === 2 ? parseEmotion(value.slice(0, 1)) : null;
+    return value.length === 2 ? parseEmotion(value.slice(0, 1), allowed) : null;
   }
 
   const LOOKUP_TOPICS = [...ROUND_FACT_CATEGORIES, '不确定'];
@@ -2053,13 +2060,13 @@
     positive: [[4, 5, 6], [3, 4, 5], [2, 3, 4]]
   };
   // 每条有效回复按主情绪结算；强度相同取靠前的一项。负向各档固定 -1/-2/-3。
-  function emotionFamiliarityDelta(familiarity, emotion, source = 'online') {
+  function emotionFamiliarityDelta(familiarity, emotion, source = 'online', allowed = EMOTIONS) {
     const value = Number.isFinite(familiarity) ? familiarity : 0;
     const tier = value >= 80 ? 2 : value >= 30 ? 1 : 0;
     if (source === 'local') return CHAT_GROWTH.neutral[tier];
     if (emotion === '无明显波动') return CHAT_GROWTH.neutral[tier];
     if (emotion === '依据不足' || emotion === undefined || emotion === null) return 0;
-    const pairs = parseEmotion(emotion);
+    const pairs = parseEmotion(emotion, allowed);
     if (!Array.isArray(pairs)) return 0;
     const valid = pairs.filter(([label]) => label !== OUTSIDE_EMOTION_LIBRARY);
     if (!valid.length) return 0;
@@ -2166,7 +2173,7 @@
       : undefined;
     const latest = state.history?.at(-1);
     const previous = usesEmotion && latest?.term === state.term && isChatTurn(latest, npcId) && (!round || latest.dialogue.conversationId === round.id)
-      ? parseEmotion(latest.dialogue.emotion) : null;
+      ? parseEmotion(latest.dialogue.emotion, emotionList(npcId)) : null;
     const carry = previousEmotionGuidance(previous);
     const profileRows = personality
       ? [...personality, task + '\n' + output + farewellRules + carry]
@@ -2440,6 +2447,7 @@
 
   function parse(raw, candidates, npcId = 'zhouNing', usesEmotion = true, allowFarewell = false, expectedParts = null, allowBasis = false) {
     const cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    const allowedEmotions = emotionList(npcId);
     let value;
     try { value = JSON.parse(cleaned); } catch (_) {
       // 部分中转回复把情绪数组直接放在台词前。只恢复台词与情绪，活动仍须完整 JSON。
@@ -2448,7 +2456,7 @@
       const say = cleaned.slice(prefix[0].length).trim();
       if (!say || say.length > 180 || /^[,，:{}\[\]"]/u.test(say) || /["']?(?:emotion|intent|say|thought|npcId)["']?\s*[:：]/i.test(say)) return null;
       let emotion;
-      try { emotion = parseEmotion(JSON.parse(prefix[0])); } catch (_) { return null; }
+      try { emotion = parseEmotion(JSON.parse(prefix[0]), allowedEmotions); } catch (_) { return null; }
       return emotion ? { say, intent: 'none', emotion } : null;
     }
     if (!value || Array.isArray(value) || typeof value !== 'object') return null;
@@ -2476,7 +2484,7 @@
     if (!say || (usesEmotion && EMOTION_FIELD.test(say))) return null;
     if (intent !== 'none' && !candidates.some(item => item.id === intent)) {
       // 模型填了不可用的活动：丢弃活动只保留台词，不整句作废、不重试；守卫不再替它恢复别的活动。
-      const emotion = usesEmotion ? parseModelEmotion(value.emotion) : null;
+      const emotion = usesEmotion ? parseModelEmotion(value.emotion, allowedEmotions) : null;
       return { say, intent: 'none', droppedIntent: intent, ...(emotion ? { emotion } : {}) };
     }
     if (value.thought !== undefined && (typeof value.thought !== 'string' || value.thought.length > 60)) return null;
@@ -2488,11 +2496,55 @@
     }
     const farewell = allowFarewell && value.farewell !== undefined && value.farewell !== 'none' ? value.farewell : undefined;
     if (farewell !== undefined && (!['suggest', 'offense', 'harassment'].includes(farewell) || intent !== 'none')) return null;
-    const emotion = usesEmotion ? parseModelEmotion(value.emotion) : null;
+    const emotion = usesEmotion ? parseModelEmotion(value.emotion, allowedEmotions) : null;
     return { say, ...(parts ? { parts } : {}), intent, ...(quoteId ? { quoteId } : {}), ...(farewell ? { farewell } : {}), ...(value.thought ? { thought: value.thought.trim() } : {}), ...(emotion ? { emotion } : {}) };
   }
+
+  function parseZhouReplyFragment(raw) {
+    const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    const parts = /^(\[[^\r\n]*\])[ \t]*\r?\n([\s\S]+)$/.exec(cleaned);
+    if (!parts) return null;
+    let values;
+    try { values = JSON.parse(parts[1]); } catch (_) { return null; }
+    if (!Array.isArray(values) || values.some(pair => !Array.isArray(pair) || typeof pair[0] !== 'string')) return null;
+    // 只恢复可见台词和情绪；碎片里面的活动 ID 不能生成邀请。
+    const say = dialogueText(parts[2].trim().replace(/\s+intent[ \t]*[:：][ \t]*[\w-]*\s*$/i, '')).trim();
+    if (!say || say.length > 180 || /^[{\[]|```/.test(say) || /(?:^|\s)["']?(?:emotion|thought|intent|say)["']?[ \t]*[:：]/i.test(say)) return null;
+    return { say, intent: 'none', emotion: parseModelEmotion(values) || '依据不足' };
+  }
+
+  function isTeacherInsult(text) {
+    return /(?:滚|闭嘴|傻[逼比]?|蠢|废物|垃圾|白痴|智障|去死|恶心|讨厌死|别烦我|烦死了|不配当老师|你算什么老师|你他妈|他妈的)/i.test(String(text || ''));
+  }
+
+  function inferTeacherEmotion(text, previous) {
+    const value = String(text || '');
+    if (isTeacherInsult(value)) return [['不自在', 2], ['失望', 2]];
+    if (/(?:对不起|抱歉|我错了|说得过分|收回|不该这么说)/.test(value)) return [['释然', 1]];
+    if (/(?:老师.{0,6}(?:错了|看漏|弄错)|这里.{0,3}不对|你判断错)(?!吗|么)/.test(value)) return [['歉意', 1], ['赞许', 1]];
+    if (/(?:替我决定|帮我选|你说了算|帮我改|通融|走个后门)/.test(value)) return [['为难', 1]];
+    if (/(?:有点慌|焦虑|害怕|担心|压力|难受|睡不着|崩溃|不想活)/.test(value)) return [['担忧', 2]];
+    if (/(?:做完了|成功了|拿到了|进步了|准备得充分|(?:这个思路|方案).{0,6}(?:清楚|完整|站得住)(?!吗|么)|说得有道理(?!吗|么))/.test(value)) return [['赞许', 2], ['欣慰', 1]];
+    if (/(?:谢谢|辛苦了|明白了|懂了|老师你真好)/.test(value)) return [['欣慰', 1], ['开心', 1]];
+    return Array.isArray(previous) ? previous : null;
+  }
+
+  function teacherEmotionDecision(state, text, decision) {
+    if (!decision || decision.farewell) return decision;
+    const inferred = inferTeacherEmotion(text, latestChatEmotion(state, 'chenTeacher'));
+    if (!inferred) return decision;
+    const neutral = !decision.emotion || decision.emotion === '无明显波动' || decision.emotion === '依据不足';
+    return neutral || isTeacherInsult(text) ? { ...decision, emotion: inferred } : decision;
+  }
+
   function fallback(state, text, candidates, occasion, npcId = 'zhouNing', place) {
     const p = cast.profile(npcId);
+    if (npcId === 'chenTeacher' && !occasion && isTeacherInsult(text)) {
+      return { say: '这句话我不接受。你可以对项目有意见，也可以说我哪里没做好，但请不要用这种方式说话。我们先停一下。', intent: 'none', emotion: [['不自在', 2], ['失望', 2]] };
+    }
+    if (npcId === 'chenTeacher' && !occasion && /(?:对不起|抱歉|我错了|说得过分|收回|不该这么说)/.test(text)) {
+      return { say: '好，我接受你的道歉。我们把注意力放回事情本身。', intent: 'none', emotion: [['释然', 1]] };
+    }
     if (occasion?.kind === 'meet') return { say: p.intro, intent: 'none' };
     if (!occasion) {
       const person = cast.get(state, npcId);
@@ -3149,7 +3201,7 @@
         }
         const { quoteId, droppedIntent, verbatimApproved, askParts, parts, ...clean } = result;
         const farewell = clean.farewell || (playerLeaving ? 'suggest' : null);
-        return { ...clean, ...(farewell ? { farewell, intent: 'none' } : {}), source: 'online' };
+        return { ...(npcId === 'chenTeacher' && activeRound ? teacherEmotionDecision(state, text, clean) : clean), ...(farewell ? { farewell, intent: 'none' } : {}), source: 'online' };
       }
     }
     if (activeRound && (!serviceUnavailable || signal?.aborted)) return { say: '', intent: 'none', source: 'unavailable' };
@@ -3158,11 +3210,12 @@
       const local = fallback(state, text, candidates, occasion, npcId, place);
       const guarded = invitationGuard(state, npcId, text, { ...local, droppedIntent: 'local' }, place, candidates);
       const { droppedIntent, ...decision } = guarded;
-      return { ...decision, source: 'local' };
+      return { ...(npcId === 'chenTeacher' && activeRound ? teacherEmotionDecision(state, text, decision) : decision), source: 'local' };
     }
-    return { ...fallback(state, text, candidates, occasion, npcId, place), source: 'local' };
+    const local = fallback(state, text, candidates, occasion, npcId, place);
+    return { ...(npcId === 'chenTeacher' && activeRound ? teacherEmotionDecision(state, text, local) : local), source: 'local' };
   }
-  const api = { CAMEOS, EMOTIONS, read, conversation, latestChatEmotion, dialogueText, actionCount, topic, consent, opportunity, messages, chatPayload, parse, parseOnlineReply, parseEmotion, emotionFamiliarityDelta, invitePlan, playerIdentity, fallback, request, summaryPlan, requestSummary, validSummaries, historySections, roundSummaryPlans, validRoundSummaries, requestRoundSummary, roundFactPlans, validRoundFacts, requestRoundFacts, memoryOf, derivedMemories, retrieveMemories, memoryPrompt, reflectionPlan, requestReflection, parseReflection, validAgentMemory, markAttempt, applyReflection };
+  const api = { CAMEOS, EMOTIONS, TEACHER_EMOTIONS, emotionList, read, conversation, latestChatEmotion, dialogueText, actionCount, topic, consent, opportunity, messages, chatPayload, parse, parseOnlineReply, parseEmotion, emotionFamiliarityDelta, inferTeacherEmotion, invitePlan, playerIdentity, fallback, request, summaryPlan, requestSummary, validSummaries, historySections, roundSummaryPlans, validRoundSummaries, requestRoundSummary, roundFactPlans, validRoundFacts, requestRoundFacts, memoryOf, derivedMemories, retrieveMemories, memoryPrompt, reflectionPlan, requestReflection, parseReflection, validAgentMemory, markAttempt, applyReflection };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CampusCharacterAgent = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

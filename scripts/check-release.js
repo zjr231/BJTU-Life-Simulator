@@ -9,7 +9,25 @@ const { CATS, appearance, mapMarker, catArchive, catPosePreview } = require('../
 const { PROFILES } = require('../npc-cast.js');
 const root = path.resolve(__dirname, '..');
 const scripts = ['config.js', 'courses.js', 'rng.js', 'relationships.js', 'npc-cast.js', 'npc-support.js', 'character-agent.js', 'npc-director.js', 'npc-game.js', 'character-scene.js', 'state-validation.js', 'game.js', 'save.js', 'audio.js', 'sms.js', 'animals.js', 'season.js', 'vendor/planck.min.js', 'basketball.js', 'developer-tools.js', 'developer-panel.js', 'npc-account.js', 'playthrough.js', 'analytics.js', 'app.js'];
-const files = new Set(['index.html', 'styles.css', '.nojekyll', 'vendor/planck.LICENSE.txt', 'assets/characters/zhou-ning-casual-v1.png', 'assets/characters/zhou-ning-casual-v1-20261125.webp', 'assets/characters/chen-teacher-casual-v1-20261125.webp', 'assets/characters/lin-xia-sports-v1-20261125.webp', 'assets/scenes/campus-afternoon-v1-20261125.webp', 'assets/scenes/library-reading-room-v1.jpg', ...scripts]);
+const files = new Set(['index.html', 'styles.css', '.nojekyll', 'vendor/planck.LICENSE.txt', 'assets/characters/zhou-ning-casual-v1.png', 'assets/characters/zhou-ning-casual-v1-20261125.webp', 'assets/characters/lin-xia-sports-v1-20261125.webp', 'assets/scenes/campus-afternoon-v1-20261125.webp', 'assets/scenes/library-reading-room-v1.jpg', ...scripts]);
+for (const directory of [
+  'assets/characters/chen-teacher-formal/folder/',
+  'assets/characters/chen-teacher-formal/tea/',
+  'assets/characters/chen-teacher-formal/notes/',
+  'assets/characters/chen-teacher-formal/arms/',
+  'assets/characters/chen-teacher-formal/tablet/',
+  'assets/characters/chen-teacher-formal/thumbs-up/',
+  'assets/characters/chen-teacher-casual/folder/',
+  'assets/characters/chen-teacher-casual/notes/',
+  'assets/characters/chen-teacher-casual/briefcase/',
+  'assets/characters/chen-teacher-casual/umbrella/',
+  'assets/characters/chen-teacher-casual/phone/',
+  'assets/characters/chen-teacher-casual/explain/',
+  'assets/characters/chen-teacher-casual/thumbs-up/'
+]) {
+  files.add(directory + 'neutral.webp');
+  files.add(directory + 'warm.webp');
+}
 
 // These place illustrations are selected from app.js at runtime, so static HTML and CSS scanning cannot find them.
 for (const place of ['activity', 'think', 'library', 'hospital', 'gate', 'track', 'auditorium', 'ginkgo', 'yifu', 'dorm', 'hotel']) {

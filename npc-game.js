@@ -232,12 +232,12 @@
         const invited = agent.invitePlan(state, npcId, payload.text);
         if (!invited.inviting || !invited.invited.includes(payload.intent)) return bad(state, '这位人物只回应玩家明确提出的邀约');
       }
-      const emotion = payload.kind === 'chat' && payload.source === 'online' ? agent.parseEmotion(payload.emotion) : null;
+      const emotion = payload.kind === 'chat' && (payload.source === 'online' || npcId === 'chenTeacher') ? agent.parseEmotion(payload.emotion, agent.emotionList(npcId)) : null;
       // 旧版按新话题 +2（每学期最多 8 点）；新版按每条回复的主情绪结算，正常交流也增长。
       const oldGained = state.phase === 'playing' && subject && !old.topics.includes(subject) ? Math.min(2, 8 - usage.talkGrowth) : 0;
       const beforeFamiliarity = get(next, npcId).familiarity;
       const rawGained = (state.phase === 'playing' || (inRound && libraryStudyChatReady(state))) && payload.kind === 'chat'
-        ? (emotionVersion ? agent.emotionFamiliarityDelta(beforeFamiliarity, payload.emotion, payload.source) : oldGained)
+        ? (emotionVersion ? agent.emotionFamiliarityDelta(beforeFamiliarity, payload.emotion, payload.source, agent.emotionList(npcId)) : oldGained)
         : 0;
       // 新版记录玩家实际看到的变化：接近 0/100 时提示与日志不能仍写满额增减。
       const gained = emotionVersion ? Math.max(0, Math.min(100, beforeFamiliarity + rawGained)) - beforeFamiliarity : rawGained;
