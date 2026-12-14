@@ -47,6 +47,7 @@ async function main() {
   }
   for (const profile of Object.values(PROFILES)) {
     localReference(profile.portrait, 'index.html');
+    localReference(profile.background, 'index.html');
     for (const portrait of Object.values(profile.portraitsByPlace || {})) {
       localReference(portrait, 'index.html');
     }
