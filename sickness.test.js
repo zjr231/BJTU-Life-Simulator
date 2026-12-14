@@ -159,6 +159,44 @@ test('生病时待处理事件只能先去校医院，记录全零且可存档�
   assert.equal(healthy.reason, '现在不需要去校医院');
 });
 
+test('普通开药各档恢复 5 点体能，临界状态不会生病且恢复量受上限限制', () => {
+  for (const { amount } of game.ACTION_INVESTMENTS.sickVisit.tiers) {
+    const state = { ...actionableState('sickVisit'), fitness: 25, mood: 100, time: amount };
+    const preview = game.previewActionInvestment(state, 'sickVisit', amount);
+    assert.equal(preview.effect.fitness, 5);
+    const visit = game.executeAction(state, 'sickVisit', { investment: amount });
+    assert.equal(visit.ok, true, visit.reason);
+    assert.equal(visit.changes.fitness, 5);
+    assert.equal(visit.state.fitness, 30);
+    assert.equal(visit.state.time, 0);
+    assert.equal(game.isSick(visit.state), false);
+  }
+  const capped = game.executeAction({ ...actionableState('sickVisit'), fitness: 98 }, 'sickVisit');
+  assert.equal(capped.ok, true, capped.reason);
+  assert.equal(capped.changes.fitness, 2);
+  assert.equal(capped.state.fitness, 100);
+});
+
+test('同一个存档可重放旧版开药扣体能与新版恢复体能', () => {
+  const seed = 'clinic-fitness-replay';
+  const visitOptions = { investment: 1, npcCastVersion: 2, npcSupportVersion: 1 };
+  const oldCommand = { operation: 'executeAction', id: 'sickVisit', ...visitOptions };
+  const replay = game.replay({ seed, commands: [oldCommand] });
+  assert.equal(replay.ok, true, replay.reason);
+  assert.equal(replay.state.history[0].changes.fitness, -1);
+  const oldSave = roundtrip(replay.state);
+
+  const visit = game.executeAction(oldSave, 'sickVisit', visitOptions);
+  assert.equal(visit.ok, true, visit.reason);
+  assert.equal(visit.entry.command.sickVisitVersion, 1);
+  assert.equal(visit.changes.fitness, 5);
+  const mixedSave = roundtrip(visit.state);
+  const repeated = game.replay({ seed, commands: mixedSave.history.map(entry => entry.command) });
+  assert.equal(repeated.ok, true, repeated.reason);
+  assert.deepEqual(repeated.state.history.map(entry => entry.changes.fitness), [-1, 5]);
+  assert.equal(repeated.state.fitness, mixedSave.fitness);
+});
+
 test('投资记录同时保存原始档位与实际消耗、缩放后的体能消耗', () => {
   const state = { ...actionableState('study'), fitness: 44 };
   const action = game.executeAction(state, 'study', { investment: 15 });

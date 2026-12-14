@@ -1,0 +1,8 @@
+# 本地生成的分析与报告输出，可能包含玩家反馈原文，不进入仓库
+usage-report/
+usage-output/
+feedback/
+feedback-output/
+analysis-output/
+bjtu-analysis-*/
+*.log

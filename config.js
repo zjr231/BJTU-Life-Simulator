@@ -1,6 +1,137 @@
 (function (root) {
   'use strict';
-  const RULES = { version: 3, appVersion: '0.5.5', saveFormatVersion: 1, terms: 8, time: 12, energy: 80, maxEnergy: 100, maxAttribute: 100, maxPreparation: 100, initialMoney: 1000, initialSocial: 20, initialFitness: 50, initialMood: 70, livingCost: 300, lowMood: 30, fitnessThreshold: 60 };
+  const RULES = { version: 3, appVersion: '0.9.2', saveFormatVersion: 1, terms: 8, time: 12, energy: 80, maxEnergy: 100, maxAttribute: 100, maxPreparation: 100, initialMoney: 1000, initialSocial: 20, initialFitness: 50, initialMood: 70, livingCost: 300, termLivingCost: 4800, lowMood: 30, fitnessThreshold: 60 };
+  const LIBRARY_STUDY = {
+    limit: 2, legacyLimit: 3, time: 2, energy: 12, fitnessCost: 3, basePreparation: 30,
+    meanFactor: 2 / 3, randomWeight: 0.65, answerBonuses: [0, 0.03, 0.06, 0.12], encounterChance: 0.3,
+    introduction: '你也在做这门课的题？我刚才正好也看了这道。我叫周宁，一起看看吧。',
+    reunion: '又碰见你了。刚才那道题我也看了一眼，我们顺着解析捋一遍吧。',
+    meeting: {
+      narration: '阅览室靠窗还剩一个空位，旁边有个同学正低头看书。',
+      ask: '请问，这个座位有人吗？',
+      reply: '没人，你坐吧。要充电的话，用桌子下面那个插座，靠窗的好像坏了。',
+      introduction: '我叫周宁。',
+      memory: '第一次自习时，玩家问你旁边的座位有没有人。你把书往里收了收，提醒玩家哪个插座能用，随后交换了名字。'
+    },
+    askForHelp: '周宁，你方便帮我看下这道题吗？',
+    firstReview: '可以。上回坐我旁边的是你吧？能把题给我看看吗？嗯……我们先从这一步说起。',
+    laterReview: '又见面了。你说想看这一题？行，我们一起捋一遍吧。'
+  };
+  // initialMoney/livingCost are retained only for the current term of legacy saves.
+  const FAMILIES = [
+    { id: 'tight', label: '预算较紧', termAllowance: 5200, weight: 20, description: '家里的收支安排得比较紧凑。父母提前为你留好了这一学期的生活费，日常吃住能够安心，额外花销需要多做些计划。临行前，家里人叮嘱你照顾好身体，有困难记得说。' },
+    { id: 'ordinary', label: '普通家庭', termAllowance: 6000, weight: 60, description: '你来自一个收入稳定的普通家庭。父母会提前给足这一学期的生活费，希望你安心学习，也能交朋友、参加喜欢的活动。日常之外还有一些余量，较大的花销需要自己攒一攒，或与家里商量。' },
+    { id: 'comfortable', label: '相对宽裕', termAllowance: 8000, weight: 17, description: '家里的经济条件比较宽裕。父母支持你在完成学业之余多尝试，给你的学期生活费也留出了探索兴趣的余地。如何安排这些钱，家里希望你学着自己作决定。' },
+    { id: 'affluent', label: '比较优渥', termAllowance: 10000, weight: 3, description: '家里在经济上能给你充足的支持，基本生活之外，也为你的校园体验留出了较多预算。父母愿意支持你的兴趣和计划，而大学里的选择、经历和成长仍需要你亲自完成。' }
+  ];
+  // Optional purchases belong to a few actions, not the general event system.
+  const ACTION_EXTRAS = {
+    materials: { id: 'materials', title: '配套学习资料', actions: ['study', 'selfStudy'], price: 80, limit: 2, bonuses: { preparation: 2 }, description: '为课程学习买一份配套练习与讲义，帮助整理刚学过的内容。' },
+    snacks: { id: 'snacks', title: '零食分享', actions: ['chat'], price: 40, limit: 1, bonuses: { social: 1, mood: 2 }, description: '室友交流时买点零食一起分享，让这次聊天更轻松。' }
+  };
+  // 校园养成单品：一次性购买、本局持续。effects 只做正向追加加成，
+  // 在行动结算的倍率/体能档位缩放之后应用；perTerm 按"购买后本学期原始行动次数"计数。
+  // prereq 支持 minTerm、nodes（已购节点）与 actionCounts（累计行动次数，跨学期）。
+  const GROWTH_NODES = {
+    bedding: {
+      id: 'bedding', icon: 'bed', dimension: 'housing', category: '生活改善', title: '舒适寝具', price: 300,
+      description: '换上合适的枕头和床垫，让每一次休息都更踏实。', benefit: '每次休息额外恢复 3 点精力',
+      effects: [{ kind: 'action', actions: ['rest'], bonuses: { recovery: 3 } }]
+    },
+    hobbyCorner: {
+      id: 'hobbyCorner', icon: 'books', dimension: 'housing', category: '心情照顾', title: '宿舍兴趣角', price: 200,
+      description: '为喜欢的书、音乐和小收藏留一个角落，给忙碌的生活留一点期待。', benefit: '每学期前两次休息额外恢复 2 点心情',
+      effects: [{ kind: 'action', actions: ['rest'], bonuses: { mood: 2 }, perTerm: 2 }]
+    },
+    routine: {
+      id: 'routine', icon: 'alarm', dimension: 'habit', category: '习惯养成', title: '规律作息计划', price: 400,
+      description: '在尝试休息调整之后，准备一份适合自己的作息计划。', benefit: '从下一学期起，开学精力由 80 提高到 83',
+      prereq: { actionCounts: { rest: 3 } },
+      effects: [{ kind: 'termStart', bonuses: { energy: 3 } }]
+    },
+    formalSuit: {
+      id: 'formalSuit', icon: 'suit', dimension: 'clothing', category: '职业形象', title: '正装套装', price: 600,
+      description: '一套合身的正装挂在衣柜里，模拟面试和招聘季都拿得出手。', benefit: '每次求职准备额外 +4 点求职准备',
+      prereq: { minTerm: 5 },
+      effects: [{ kind: 'action', actions: ['jobPreparation'], bonuses: { jobPreparation: 4 } }]
+    },
+    runningShoes: {
+      id: 'runningShoes', icon: 'shoe', dimension: 'clothing', category: '运动装备', title: '轻便运动鞋', price: 350,
+      description: '一双合脚的跑鞋，操场上想动就动。', benefit: '锻炼与单人运动额外 +2 点体能',
+      effects: [{ kind: 'action', actions: ['exercise', 'soloSport'], bonuses: { fitness: 2 } }]
+    },
+    fruitBasket: {
+      id: 'fruitBasket', icon: 'fruit', dimension: 'food', category: '日常营养', title: '水果篮', price: 250,
+      description: '每周补一篮时令水果，放在桌面随手能拿到。', benefit: '每学期前三次休息额外恢复 1 点精力',
+      effects: [{ kind: 'action', actions: ['rest'], bonuses: { recovery: 1 }, perTerm: 3 }]
+    },
+    fitnessMeal: {
+      id: 'fitnessMeal', icon: 'bowl', dimension: 'food', category: '训练饮食', title: '健身餐计划', price: 300,
+      description: '练完有一顿蛋白质跟上的餐食，练什么、吃什么都有数。', benefit: '每次健身房锻炼额外 +3 点体能',
+      effects: [{ kind: 'action', actions: ['gym'], bonuses: { fitness: 3 } }]
+    },
+    bicycle: {
+      id: 'bicycle', icon: 'bike', dimension: 'transport', category: '代步工具', title: '自行车', price: 450,
+      description: '一辆二手自行车，校内通勤和兜风都靠它。', benefit: '散步与单人运动额外 +2 点心情',
+      effects: [{ kind: 'action', actions: ['walk', 'soloSport'], bonuses: { mood: 2 } }]
+    },
+    transitCard: {
+      id: 'transitCard', icon: 'card', dimension: 'transport', category: '通勤优惠', title: '通勤公交卡', price: 220,
+      description: '办好学生优惠公交卡，去实习点的路上能省则省。', benefit: '每次实习工作额外 +2 点心情，每学期前四次',
+      prereq: { minTerm: 3 },
+      effects: [{ kind: 'action', actions: ['internshipWork'], bonuses: { mood: 2 }, perTerm: 4 }]
+    },
+    studyTools: {
+      id: 'studyTools', icon: 'tools', dimension: 'learning', category: '学习与实践', title: '基础工具', price: 200,
+      description: '整理好笔记本、文具和常用工具，为个人作品留下练习和记录。', benefit: '是个人作品计划的前置条件',
+      effects: [{ kind: 'action', actions: ['selfStudy'], bonuses: { preparation: 1 }, perTerm: 2 }]
+    },
+    laptop: {
+      id: 'laptop', icon: 'laptop', dimension: 'learning', category: '学习与设备', title: '高性能笔记本', price: 2500,
+      description: '一台能同时跑代码、查资料和剪片的电脑。图书馆闭馆后，它让宿舍也能变成临时工作台。', benefit: '课程学习、项目投入与个人作品展示额外 +1 学习进度',
+      prereq: { minTerm: 2 },
+      effects: [{ kind: 'action', actions: ['study', 'selfStudy', 'projectWork', 'showPortfolio'], bonuses: { preparation: 1 } }]
+    },
+    portfolioPlan: {
+      id: 'portfolioPlan', icon: 'portfolio', dimension: 'learning', category: '学习与实践', title: '个人作品计划', price: 500,
+      description: '把自学和项目中的尝试整理成个人作品，在逸夫楼向同学展示你的思路与成果。', benefit: '开启逸夫楼的“整理并展示个人作品”，本局可完成一次并留下作品经历',
+      prereq: { nodes: ['studyTools'], actionCounts: { selfStudy: 2, projectWork: 2 } },
+      effects: [], unlocks: ['showPortfolio']
+    },
+    hobbyGear: {
+      id: 'hobbyGear', icon: 'guitar', dimension: 'interest', category: '兴趣与活动', title: '入门器材', price: 150,
+      description: '一套入门乐器与绘画小工具，带去活动中心，给课余生活留点练习的时间。', benefit: '开放学生活动中心的兴趣练习，每学期最多两次，累计两次可解锁展演计划',
+      effects: [], unlocks: ['hobbyPractice']
+    },
+    camera: {
+      id: 'camera', icon: 'camera', dimension: 'interest', category: '兴趣与创作', title: '相机', price: 1800,
+      description: '一台二手微单，配一枚轻便定焦。周末的校园、演出和宿舍合影，都能留下更清楚的画面。', benefit: '兴趣练习与校园小展演额外 +2 心情、+1 社交',
+      prereq: { minTerm: 2 },
+      effects: [{ kind: 'action', actions: ['hobbyPractice', 'campusShowcase'], bonuses: { mood: 2, social: 1 } }]
+    },
+    showcasePlan: {
+      id: 'showcasePlan', icon: 'stage', dimension: 'interest', category: '兴趣与活动', title: '校园展演计划', price: 300,
+      description: '把练习过的小作品带到活动中心，与同学分享一次属于自己的校园舞台。', benefit: '开放校园小展演，本局可完成一次，留下展演经历',
+      prereq: { nodes: ['hobbyGear'], actionCounts: { hobbyPractice: 2 } },
+      effects: [], unlocks: ['campusShowcase']
+    },
+    dormDecor: {
+      id: 'dormDecor', icon: 'photo', dimension: 'housing', category: '生活与空间', title: '宿舍共同布置', price: 300,
+      description: '和室友商量好灯光、收纳与合影的位置，让住过的宿舍多一点共同生活的痕迹。', benefit: '开放宿舍的共同布置与合影，本局可完成一次，留下宿舍纪念',
+      prereq: { nodes: ['bedding', 'hobbyCorner'], actionCounts: { chat: 2 } },
+      effects: [], unlocks: ['decorateDorm']
+    }
+  };
+  // 养成面板的分组顺序；学习、兴趣与习惯没有对应预算维度，单独列出。
+  const GROWTH_DIMENSIONS = [
+    { id: 'clothing', label: '衣', title: '衣着与形象' },
+    { id: 'food', label: '食', title: '三餐与饮食' },
+    { id: 'housing', label: '住', title: '生活与空间' },
+    { id: 'transport', label: '行', title: '通勤与出行' },
+    { id: 'learning', label: '学习', title: '学习与实践' },
+    { id: 'interest', label: '兴趣', title: '兴趣与活动' },
+    { id: 'habit', label: '习惯', title: '习惯养成' }
+  ];
   // Fitness tiers scale the costs/rewards of non-health actions and events.
   const FITNESS_TIERS = [
     { id: 'sick', label: '生病', min: 0, max: 24, reward: 0, cost: 0, ill: true },
@@ -12,7 +143,7 @@
   const TERM_NAMES = ['大一上', '大一下', '大二上', '大二下', '大三上', '大三下', '大四上', '大四下'];
   // Majors follow BJTU's public programme names; term order and course load stay game-simplified.
   const BACKGROUNDS = [
-    { id: 'information', college: '信息类学院', majors: ['计算机科学与技术', '通信工程', '软件工程', '人工智能'], legacyMajors: ['软件方向', '通信方向'], bonus: '对着屏幕自学更顺手：自主学习少消耗 3 点精力。', action: 'selfStudy', energyDiscount: 3 },
+    { id: 'information', college: '信息类学院', majors: ['计算机科学与技术', '通信工程', '软件工程', '人工智能'], legacyMajors: ['软件方向', '通信方向'], bonus: '对着屏幕自学更顺手。图书馆答题使用固定精力成本。', action: 'selfStudy', energyDiscount: 3 },
     { id: 'engineering', college: '工程类学院', majors: ['土木工程', '交通运输', '机械工程', '电气工程及其自动化'], legacyMajors: ['交通工程方向', '土木工程方向'], bonus: '图纸和方案上手快：项目投入额外增加 5 点学习进度。', action: 'projectWork', preparationBonus: 5 },
     { id: 'management', college: '经管类学院', majors: ['经济学', '金融学', '会计学', '工商管理'], legacyMajors: ['经营管理方向', '经济分析方向'], bonus: '组局张罗是日常：社团投入额外增加 2 点社交。', action: 'clubWork', socialBonus: 2 }
   ];
@@ -40,13 +171,103 @@
     dorm: { title: '宿舍', kicker: '生活与休息', description: '上铺的帘子拉着，桌上摊着半袋零食。熄灯前半小时，是这里一天中最像家的时间。' },
     hotel: { title: '红果园宾馆', kicker: '接待与交流', description: '前台偶尔有人办入住，多是返校的校友。行李箱的轮子在地砖上轻轻响。' }
   };
+  // 公司库/岗位库（二期岗位化实习，设计稿 docs/公司库与岗位库-20261103.md；信息线打样，全部虚构）。
+  // tierClass: major 大厂 / mid 中厂 / startup 初创 / soe 央企——仅文案风味与三期结局细分用，不参与门槛。
+  const COMPANIES = {
+    yinfu: { id: 'yinfu', name: '音符跳动', tierClass: 'major', line: 'information' },
+    jingxi: { id: 'jingxi', name: '京西', tierClass: 'major', line: 'information' },
+    sishi: { id: 'sishi', name: '四十大盗', tierClass: 'major', line: 'information' },
+    qiandu: { id: 'qiandu', name: '千度', tierClass: 'mid', line: 'information' },
+    nanpo: { id: 'nanpo', name: '南坡网络', tierClass: 'major', line: 'information' },
+    pinxi: { id: 'pinxi', name: '拼夕夕', tierClass: 'mid', line: 'information' },
+    weituan: { id: 'weituan', name: '味团', tierClass: 'major', line: 'information' },
+    dami: { id: 'dami', name: '大米数码', tierClass: 'mid', line: 'information' },
+    liangmian: { id: 'liangmian', name: '日之亮面', tierClass: 'startup', line: 'information' },
+    qiushuo: { id: 'qiushuo', name: '浅度求索', tierClass: 'startup', line: 'information' },
+    jinggui: { id: 'jinggui', name: '京轨通号', tierClass: 'soe', line: 'engineering' }
+  };
+  // 岗位库：门槛唯一口径是 game.positionAvailability；requires.grade 平均成绩线（affinity.majors 内折扣），
+  // resumeAll 需全部要件、resumeAny 需其一；affinity.relaxToAny 只对 T3 生效（对口专业 且→或）。
+  // costs.fitness 是该岗位实习投入的额外体能消耗/次。数值为打样初稿，随试用窗口平衡。
+  // 三期：workPlans 三档实习内容按钮名、wages 三档日薪、workRequirement 完成门槛（累计时间/精力）——
+  // 投入卡按钮/日薪按岗位显示，累计达标后可办证明结束一段实习（见 docs/公司库与岗位库-20261103.md §6.5-6.7）。
+  const POSITIONS = {
+    qiushuo_fullstack: { id: 'qiushuo_fullstack', company: 'qiushuo', title: '全栈实习生', tier: 1, window: [3, 7], requires: { grade: 50 }, rewards: { income: 300, jobPreparation: 10 }, flavor: '一个人干三个人的活，成长也快三倍。', workPlans: ['修几个上游没人管的 Bug', '独立交付一个小功能', '负责一个模块从设计到上线'], wages: [50, 100, 150], workRequirement: { time: 4, energy: 24 } },
+    qiushuo_aiapp: { id: 'qiushuo_aiapp', company: 'qiushuo', title: 'AI 应用开发实习生', tier: 1, window: [3, 7], requires: { grade: 50 }, rewards: { income: 350, jobPreparation: 10 }, flavor: '今天接模型，明天写页面。', workPlans: ['给 Demo 换提示词调参数', '接一个新模型的 API', '调通一条端到端的应用链路'], wages: [50, 100, 150], workRequirement: { time: 4, energy: 24 } },
+    dami_hwtest: { id: 'dami_hwtest', company: 'dami', title: '智能硬件测试实习生', tier: 1, window: [3, 7], requires: { grade: 60 }, rewards: { income: 400, jobPreparation: 10 }, flavor: '拿到一部原型机，摔不坏的那种。', workPlans: ['执行基础功能用例', '复现并记录一个偶发故障', '写一份完整的测试报告'], wages: [50, 100, 150], workRequirement: { time: 4, energy: 24 } },
+    qiandu_testdev: { id: 'qiandu_testdev', company: 'qiandu', title: '测试开发实习生', tier: 1, window: [3, 7], requires: { grade: 60 }, rewards: { income: 400, jobPreparation: 10 }, flavor: '写代码测代码，套娃但踏实。', workPlans: ['维护回归用例集', '补齐一个核心模块的自动化', '搭一条持续集成流水线'], wages: [50, 100, 150], workRequirement: { time: 4, energy: 24 } },
+    jingxi_ops: { id: 'jingxi_ops', company: 'jingxi', title: '运维实习生', tier: 1, window: [3, 7], requires: { grade: 60 }, costs: { fitness: 2 }, rewards: { income: 400, jobPreparation: 10 }, flavor: '半夜告警电话是你的了。', workPlans: ['处理工单和告警值守', '完成一次机房巡检扩容', '独立处置一次线上故障'], wages: [50, 100, 150], workRequirement: { time: 4, energy: 24 } },
+    sishi_cloudops: { id: 'sishi_cloudops', company: 'sishi', title: '云运维实习生', tier: 1, window: [3, 7], requires: { grade: 60 }, costs: { fitness: 2 }, rewards: { income: 400, jobPreparation: 10 }, flavor: '控制台后面是全球机房。', workPlans: ['熟悉控制台与工单流', '给集群做一次容量巡检', '跟进一次大促保障'], wages: [50, 100, 150], workRequirement: { time: 4, energy: 24 } },
+    pinxi_frontend: { id: 'pinxi_frontend', company: 'pinxi', title: '前端实习生', tier: 1, window: [3, 7], requires: { grade: 60 }, rewards: { income: 450, jobPreparation: 10 }, flavor: '砍一刀的页面就差你了。', workPlans: ['修页面样式与兼容问题', '独立还原一个活动页', '负责一个营销页从开发到上线'], wages: [50, 100, 150], workRequirement: { time: 4, energy: 24 } },
+    sishi_sre: { id: 'sishi_sre', company: 'sishi', title: 'SRE 实习生', tier: 2, window: [5, 7], requires: { grade: 60, resumeAny: ['project', 'contest', 'internship'] }, affinity: { majors: ['计算机科学与技术', '通信工程', '软件工程', '人工智能'], gradeDiscount: 10 }, rewards: { income: 650, jobPreparation: 20 }, flavor: '可用性四个九，人只能三个。', workPlans: ['读值班手册和拓扑图', '完成一次预案演练', '独立顶一个晚班值守'], wages: [80, 160, 240], workRequirement: { time: 6, energy: 40 } },
+    jingxi_data: { id: 'jingxi_data', company: 'jingxi', title: '数据开发实习生', tier: 2, window: [5, 7], requires: { grade: 60, resumeAny: ['project', 'contest', 'internship'] }, affinity: { majors: ['计算机科学与技术', '通信工程', '软件工程', '人工智能'], gradeDiscount: 10 }, rewards: { income: 600, jobPreparation: 20 }, flavor: '仓库里的表比图书馆的书还多。', workPlans: ['清洗和核对几张核心表', '上线一个报表任务', '重构一个慢任务的执行链路'], wages: [80, 160, 240], workRequirement: { time: 6, energy: 40 } },
+    pinxi_client: { id: 'pinxi_client', company: 'pinxi', title: '客户端开发实习生', tier: 2, window: [5, 7], requires: { grade: 60, resumeAny: ['project', 'contest', 'internship'] }, affinity: { majors: ['计算机科学与技术', '通信工程', '软件工程', '人工智能'], gradeDiscount: 10 }, rewards: { income: 600, jobPreparation: 20 }, flavor: '包越来越小，需求越来越多。', workPlans: ['修崩溃和兼容问题', '独立交付一个业务组件', '跟一个版本从提测到发布'], wages: [80, 160, 240], workRequirement: { time: 6, energy: 40 } },
+    nanpo_gameserver: { id: 'nanpo_gameserver', company: 'nanpo', title: '游戏服务端实习生', tier: 2, window: [4, 7], requires: { grade: 60, resumeAny: ['project', 'contest', 'internship'] }, affinity: { majors: ['计算机科学与技术', '通信工程', '软件工程', '人工智能'], gradeDiscount: 10 }, rewards: { income: 550, jobPreparation: 20 }, flavor: '你的代码撑着百万人的副本。', workPlans: ['写活动玩法的配置表', '实现一个小玩法的接口', '负责一次线上活动扩容'], wages: [80, 160, 240], workRequirement: { time: 6, energy: 40 } },
+    qiandu_search: { id: 'qiandu_search', company: 'qiandu', title: '搜索研发助理', tier: 2, window: [5, 7], requires: { grade: 60, resumeAny: ['project', 'contest', 'internship'] }, affinity: { majors: ['计算机科学与技术'], gradeDiscount: 10 }, rewards: { income: 700, jobPreparation: 20 }, flavor: '十年前的提问，三毫秒后 answered。', workPlans: ['标注和评估 bad case', '优化一个排序特征', '跟进一次策略实验全流程'], wages: [80, 160, 240], workRequirement: { time: 6, energy: 40 } },
+    yinfu_backend: { id: 'yinfu_backend', company: 'yinfu', title: '后端开发实习生', tier: 2, window: [5, 7], requires: { grade: 60, resumeAny: ['project', 'contest', 'internship'] }, affinity: { majors: ['计算机科学与技术', '通信工程', '软件工程', '人工智能'], gradeDiscount: 10 }, rewards: { income: 700, jobPreparation: 20 }, flavor: '面试官让你讲项目里最难的技术点。', workPlans: ['接手几个日常迭代需求', '负责一个中量级需求的设计与实现', '主导一次稳定性专项改造'], wages: [80, 160, 240], workRequirement: { time: 6, energy: 40 } },
+    jinggui_signal: { id: 'jinggui_signal', company: 'jinggui', title: '信号软件工程师助理', tier: 2, window: [5, 7], requires: { grade: 60, resumeAny: ['project', 'contest', 'internship'] }, affinity: { majors: ['通信工程'], gradeDiscount: 10 }, rewards: { income: 650, jobPreparation: 20 }, flavor: '安全计算机代码，一行都不能错。', workPlans: ['读规范和既有代码', '补齐一个功能模块的单测', '参与一次实验室联试'], wages: [80, 160, 240], workRequirement: { time: 6, energy: 40 } },
+    yinfu_algo: { id: 'yinfu_algo', company: 'yinfu', title: '算法实习生', tier: 3, window: [6, 7], requires: { resumeAll: ['project', 'contest'] }, affinity: { majors: ['人工智能', '计算机科学与技术'], relaxToAny: true }, rewards: { income: 900, jobPreparation: 30 }, flavor: '榜单 every week，人 every night。', workPlans: ['跑通基线并复现指标', '完成一轮特征策略实验', '把一个有效改进推上线上 AB'], wages: [120, 240, 360], workRequirement: { time: 9, energy: 70 } },
+    // AI Infra 设计稿为「前段 T2 实习」，现简化为 hasInternship（resume 口径暂无岗位层级），三期按段位细分时替换判定源。
+    liangmian_aiinfra: { id: 'liangmian_aiinfra', company: 'liangmian', title: 'AI Infra 实习生', tier: 3, window: [6, 7], requires: { resumeAll: ['project', 'internship'] }, affinity: { majors: ['人工智能'], relaxToAny: true }, rewards: { income: 1000, jobPreparation: 30 }, flavor: '给训练大模型的机器搭地基。', workPlans: ['维护集群监控与日志脚本', '交付一个训练任务调度优化', '参与一次大规模训练保障'], wages: [120, 240, 360], workRequirement: { time: 9, energy: 70 } }
+  };
+  // Each dimension is chosen independently; the semester budget is their sum.
+  const BUDGET_DIMENSIONS = {
+    clothing: {
+      id: 'clothing', label: '衣', title: '衣着与形象',
+      description: '衣服、鞋包、饰品和日常打理，决定你在校园里的状态和与人相处时的底气。',
+      tiers: [
+        { id: 'refined', label: '精致', cost: 1600, effects: { mood: 16, social: 10 }, description: '换季时认真添置，穿搭和打理都花心思。' },
+        { id: 'excellent', label: '出色', cost: 1300, effects: { mood: 8, social: 4 }, legacy: true, description: '几套体面的换洗搭配，重要场合不怯场。' },
+        { id: 'ordinary', label: '普通', cost: 1000, effects: { mood: 2, social: 1 }, description: '按需添置，干净合身就好。' },
+        { id: 'minimal', label: '极简', cost: 300, effects: { mood: -8, social: -4 }, description: '能穿就不买，衣柜里只剩最必要的几件。' }
+      ]
+    },
+    food: {
+      id: 'food', label: '食', title: '三餐与饮食',
+      description: '食堂、外卖、水果、补剂和偶尔下馆子。吃得怎样，直接影响精力和身体。',
+      tiers: [
+        { id: 'gourmet', label: '品鉴家', cost: 3400, effects: { mood: 18, energy: 10, fitness: -8 }, description: '常去新窗口和校外小店，味蕾满足了，作息和锻炼容易落下。' },
+        { id: 'healthy', label: '健康', cost: 3000, effects: { energy: 16, fitness: 10, mood: -6 }, legacy: true, description: '三餐规律，水果和蛋白质跟上，口味清淡。' },
+        { id: 'ordinary', label: '普通', cost: 2400, effects: { energy: 4, fitness: 3 }, description: '食堂为主，偶尔加餐，够吃也够用。' },
+        { id: 'minimal', label: '极简', cost: 1400, effects: { mood: -10 }, description: '能省则省，常靠面包和泡面凑合。' }
+      ]
+    },
+    housing: {
+      id: 'housing', label: '住', title: '住宿与休息',
+      description: '住得怎样，决定熄灯后的睡眠、室友关系和宿舍里的日常。',
+      dormEvents: ['roommateCare', 'night', 'insomnia', 'flu', 'parcel', 'wall', 'ticket3'],
+      tiers: [
+        { id: 'offCampus', label: '校外合租', cost: 3000, effects: { mood: 16, social: 10 }, restMultiplier: 1.5, dormMood: 0, dormSocial: 0, placeDescription: '三人合租，带客厅和独立卫浴。晚上回来，客厅的灯还亮着，室友在厨房煮面。', description: '三个人合租，有客厅和独立卫浴，空间和作息都更自由。' },
+        { id: 'luxuryDorm', label: '豪华宿舍', cost: 2000, effects: { mood: 8, social: 5 }, restMultiplier: 1.15, dormMood: 3, dormSocial: 3, placeDescription: '六人间上床下桌，独立卫浴。桌面够摊开电脑和书，阳台能晒到太阳。', description: '六人间上床下桌，独立卫浴，舍友相处体面自在。' },
+        { id: 'ordinaryDorm', label: '普通宿舍', cost: 1000, effects: { mood: -6 }, restMultiplier: 0.85, dormMood: -1, dormSocial: 0, placeDescription: '七人间上下铺，公共水房。熄灯后有人翻身，床板吱呀响一声。', description: '七人间上下铺，公共水房，热闹但不太安静。' }
+      ]
+    },
+    transport: {
+      id: 'transport', label: '行', title: '通勤与出行',
+      description: '校内步行、班车和日常通勤。出行方式决定路上要花多少体力，也影响一天开始和结束时的心情。',
+      tiers: [
+        { id: 'taxi', label: '打车出行', cost: 1000, effects: { energy: 4, mood: 3 }, description: '赶时间时直接打车，路上省下精力，也少受天气影响。' },
+        { id: 'transit', label: '公交地铁', cost: 700, effects: { energy: 2, mood: 1 }, description: '办一张公交地铁月卡，跨校区和进城都更方便。' },
+        { id: 'basic', label: '基础通勤', cost: 400, effects: {}, description: '校内步行和班车为主，日常通勤已计入基础预算。' }
+      ]
+    }
+  };
+  const DEFAULT_BUDGET = Object.freeze({ clothing: 'ordinary', food: 'ordinary', housing: 'ordinaryDorm', transport: 'basic' });
+  // 预算表版本：调档位数值/效果时 +1。存档里确认过的预算快照带此标记，
+  // 与当前版本一致才做严格比对；旧版本快照降级为结构校验，保证调表不破坏旧存档。
+  const BUDGET_CONFIG_VERSION = 3;
   const ACTIONS = {
     study: { place: 'think', title: '课程学习', description: '踩着铃声进教室，摊开今天要讲的那一章。一学期下来，笔记越写越厚。', time: 2, energy: 15, fitnessCost: 3, money: 0, preparation: 20, mood: -3, limit: 4 },
     tutoring: { place: 'think', title: '课程补习', description: '约了学长把卡住的章节讲透。两个小时，白板擦了又写。', time: 2, energy: 10, fitnessCost: 2, money: 100, preparation: 25, limit: 2 },
-    selfStudy: { place: 'library', title: '自主学习', description: '图书馆靠窗的位子，耳机一戴，按自己的节奏过一遍。', time: 2, energy: 12, fitnessCost: 3, money: 0, preparation: 20, limit: 3 },
+    scholarship: { place: 'think', title: '奖学金评定', description: '把成绩单、获奖证明和申请材料交到教务处。窗口前排着几个人，桌上摞着厚厚的表格。', time: 1, energy: 0, fitnessCost: 0, money: 0, income: 0, incomeByAverage: [{ min: 90, income: 800 }, { min: 80, income: 400 }], minAverage: 80, limit: 1, hint: '按已结算平均成绩发放；80 分以上可评，90 分以上更高。每学期一次。' },
+    contestPrize: { place: 'think', title: '竞赛奖金登记', description: '把获奖证书和银行卡号递进窗口。工作人员核对完名单，让你在表上签字。', time: 0, energy: 0, fitnessCost: 0, money: 0, income: 600, requiresExperience: 'contest', requiresExperienceTitle: '学科竞赛', oncePerRun: true, hint: '完成学科竞赛后领取，本局一次。' },
+    // Earlier executeAction records still use these investment settings during replay.
+    selfStudy: { place: 'library', title: '自主学习', description: '图书馆靠窗的位子，耳机一戴，按自己的节奏过一遍。', time: 2, energy: 12, fitnessCost: 3, money: 0, preparation: 20, limit: LIBRARY_STUDY.limit },
     furtherStudy: { place: 'library', title: '深造准备', description: '目标院校的招生简章打印出来，一张张贴进计划本，用荧光笔标好时间线。', time: 1, energy: 8, fitnessCost: 2, money: 0, furtherStudy: 20, minTerm: 5, limit: 2 },
-    work: { place: 'gate', title: '校内勤工助学', description: '在值班室坐一个下午。来人办事就登记，没人就翻书。月底有一笔工资到账。', time: 2, energy: 20, fitnessCost: 4, money: 0, income: 200, social: 2, mood: -5, limit: 3 },
+    researchAssistant: { place: 'library', title: '助研工作', description: '帮课题组整理文献、清理数据，再把结果贴进共享文档。老师看完，给你留了下一次的任务。', time: 2, energy: 12, fitnessCost: 3, money: 0, income: 300, furtherStudy: 5, minTerm: 5, minAverage: 75, minPreparation: 60, limit: 2, hint: '需要已结算平均成绩 75、学习进度 60；每学期最多两次。' },
+    work: { place: 'gate', title: '校内勤工助学', description: '在值班室坐一个下午。来人办事就登记，没人就翻书。做完这一轮任务，约定好的报酬当场到账。', time: 2, energy: 20, fitnessCost: 4, money: 0, income: 200, social: 2, mood: -5, limit: 3 },
     jobPreparation: { place: 'gate', title: '求职准备', description: '简历逐行改过，面试常见题抄了半本。对着镜子练自我介绍，练到不再卡壳。', time: 1, energy: 8, fitnessCost: 2, money: 0, jobPreparation: 20, minTerm: 5, limit: 2 },
+    jobTrip: { place: 'gate', title: '求职差旅', description: '打印材料、赶早班车、在陌生园区门口核对面试通知。路上花掉的时间和钱，都算进这次求职。', time: 1, energy: 5, fitnessCost: 1, money: 300, jobPreparation: 30, minTerm: 6, limit: 1, hint: '一次外出面试安排；需要 300 元差旅与材料费。' },
     rest: { place: 'dorm', title: '休息调整', description: '拉上帘子睡一觉。再睁眼，天都擦黑了。', time: 1, energy: 0, fitnessCost: 0, money: 0, recovery: 30, mood: 3 },
     chat: { place: 'dorm', title: '室友交流', description: '熄灯前的卧谈，从选课聊到食堂的菜，越聊越精神。', time: 1, energy: 5, fitnessCost: 1, money: 0, social: 5, mood: 8, limit: 2 },
     exercise: { place: 'track', title: '锻炼', description: '去操场跑几圈，出一身汗。晚风吹在脸上，很凉快。', time: 1, energy: 10, fitnessCost: 2, money: 0, fitness: 6, mood: 4, limit: 4, hint: '运动会消耗体能，但锻炼结束后能恢复更多体能。' },
@@ -55,16 +276,25 @@
     basketball: { place: 'track', title: '打篮球', description: '球场上只剩你和一个篮筐。60 秒，从三分线后出手，看看手感能撑到第几球。', time: 1, energy: 12, fitnessCost: 3, money: 0, limit: 2, minigame: 'basketball', hint: '进入投篮小游戏；命中越多，奖励越高。' },
     soloSport: { place: 'track', title: '单人运动', description: '戴上耳机，沿着跑道或骑行道出发。骑行、游泳、跑步，一个人也能把节奏找回来。', time: 1, energy: 3, fitnessCost: 1, money: 0, limit: 3, hint: '精力消耗最少，适合日常保持体能。' },
     walk: { place: 'ginkgo', title: '散步', description: '沿着银杏大道慢慢走，脑子里什么都不装。', time: 1, energy: 0, fitnessCost: 0, money: 0, recovery: 10, mood: 10, limit: 3 },
+    graduationTrip: { place: 'ginkgo', title: '毕业旅行', description: '和室友把想去的地方列了一遍，订票、订房、做攻略。最后一次以学生的身份一起出发。', time: 2, energy: 5, fitnessCost: 1, money: 1200, mood: 20, social: 10, minTerm: 8, limit: 1, experience: 'graduationTrip', experienceTitle: '毕业旅行', hint: '毕业季可选安排；需要 1200 元。' },
     applyProject: { place: 'yifu', title: '申请校园项目', description: '把简历和想法递到老师桌上。老师说：回去等消息。', time: 1, energy: 5, fitnessCost: 1, money: 0, minTerm: 2, maxTerm: 6, minPreparation: 40, chain: 'project', kind: 'apply' },
     projectWork: { place: 'yifu', title: '项目投入', description: '例会开到晚上，方案改到第七版，白板上的箭头越画越多。', time: 2, energy: 15, fitnessCost: 3, money: 0, preparation: 10, chain: 'project', kind: 'work', limit: 2 },
+    showPortfolio: { place: 'yifu', title: '整理并展示个人作品', description: '把自学笔记和项目尝试排成作品页，讲清楚做法，也认真听一听同学的建议。完成后记入个人作品经历。', time: 1, energy: 8, fitnessCost: 2, money: 0, social: 3, mood: 3, requiresGrowth: 'portfolioPlan', experience: 'portfolio', experienceTitle: '个人作品展示', hint: '购买个人作品计划后开放，本局一次；精力、体能与收益按当前体能档位结算。' },
+    hobbyPractice: { place: 'activity', title: '兴趣练习', description: '在活动中心找一个角落，练一段旋律或补完一幅画，进步不大，却让今天多了一点期待。', time: 1, energy: 5, fitnessCost: 1, money: 0, mood: 4, requiresGrowth: 'hobbyGear', growthProgress: true, limit: 2, hint: '购买入门器材后开放，每学期最多两次；心情已满仍可练习并累计展演前置进度。' },
+    campusShowcase: { place: 'activity', title: '校园小展演', description: '把练过的片段和作品分享给同学，掌声响起时，才发现平时的积累也能站到台前。', time: 1, energy: 8, fitnessCost: 2, money: 0, social: 4, mood: 6, requiresGrowth: 'showcasePlan', experience: 'showcase', experienceTitle: '校园小展演', hint: '购买校园展演计划后开放，本局一次；完成后记入简历，歌手大赛仍按原流程参加。' },
+    creativeIncome: { place: 'activity', title: '作品接单', description: '把展演片段或作品整理成可交付的小稿，接一次校内社团的海报、摄影或短片需求。', time: 1, energy: 5, fitnessCost: 1, money: 0, income: 200, requiresExperience: 'showcase', requiresExperienceTitle: '校园小展演', limit: 1, hint: '完成校园小展演后开放，每学期一次。' },
+    decorateDorm: { place: 'dorm', title: '共同布置与合影', description: '室友搬来收纳盒，你贴好照片，最后挤进同一个镜头，把住过的地方变成共同的纪念。', time: 1, energy: 5, fitnessCost: 1, money: 0, social: 2, mood: 3, requiresGrowth: 'dormDecor', experience: 'dormMemory', experienceTitle: '宿舍布置合影', hint: '购买宿舍共同布置后开放，本局一次；不再收取材料费，完成后留下宿舍纪念。' },
     applyClub: { place: 'activity', title: '参与社团招新', description: '百团大战的摊位一眼望不到头。报名表递出去，扫码进群。', time: 1, energy: 5, fitnessCost: 1, money: 0, minTerm: 1, maxTerm: 6, autumnOnly: true, chain: 'club', kind: 'apply' },
     clubWork: { place: 'activity', title: '社团投入', description: '搬桌子、贴海报、盯签到，忙到嗓子发干。', time: 1, energy: 8, fitnessCost: 2, money: 0, social: 8, chain: 'club', kind: 'work', limit: 2 },
-    applyInternship: { place: 'gate', title: '申请实习经历', description: '成绩单和简历装进同一个文件袋，交上去。对方说，两周内回复。', time: 1, energy: 5, fitnessCost: 1, money: 0, minTerm: 5, maxTerm: 7, minAverage: 60, chain: 'internship', kind: 'apply' },
-    internshipWork: { place: 'gate', title: '实习投入', description: '打卡，整理材料，跑腿送文件。下班走出大楼，天刚擦黑。', time: 2, energy: 15, fitnessCost: 3, money: 0, income: 100, chain: 'internship', kind: 'work', limit: 2 },
+    applyInternship: { place: 'gate', title: '申请实习岗位', description: '南门布告栏贴满了岗位：先挑一个够得着的，把成绩单和简历装进同一个文件袋。', time: 1, energy: 5, fitnessCost: 1, money: 0, minTerm: 3, maxTerm: 7, chain: 'internship', kind: 'apply' },
+    // 不再设每学期次数上限：时间与精力本身就是约束（重度档 3 时间/26 精力，一学期天然约 3 次）。
+    internshipWork: { place: 'gate', title: '实习投入', description: '打卡，整理材料，跑腿送文件。下班走出大楼，天刚擦黑。', time: 2, energy: 15, fitnessCost: 3, money: 0, income: 100, chain: 'internship', kind: 'work' },
     checkup: { place: 'hospital', title: '体检', description: '挂号、量血压、抽血。医生看着单子说：各项指标正常。', time: 1, energy: 5, fitnessCost: 1, money: 50, fitness: 3, mood: 2, limit: 1 },
-    sickVisit: { place: 'hospital', title: '看病开药', description: '在候诊区等了半小时。校医开了药，叮嘱按时吃、别熬夜。', time: 1, energy: 3, fitnessCost: 1, money: 60, mood: 8, limit: 2 },
+    sickVisit: { place: 'hospital', title: '看病开药', description: '在候诊区等了半小时。校医开了药，叮嘱按时吃、别熬夜。', time: 1, energy: 3, fitnessCost: 0, fitness: 5, money: 60, mood: 8, limit: 2 },
     treatment: { place: 'hospital', title: '校医院就诊', description: '身体已经亮红灯。先挂个号，把状态稳下来。', time: 1, energy: 0, fitnessCost: 0, money: 20, fitnessFloor: 25, sickOnly: true, emergencyMoney: true, hint: '生病时只能先来校医院；诊费 20 元，钱包不够时按现有余额支付。' },
     alumniVolunteer: { place: 'hotel', title: '校友接待志愿', description: '给返校校友签到、指路、搬资料。听他们聊起当年的北交，好像比现在还要热闹。', time: 2, energy: 10, fitnessCost: 2, money: 0, social: 5, mood: 3, limit: 2 },
+    aquariumVolunteer: { place: 'gate', title: '志愿活动', firstTitle: '海洋馆志愿', repeatTitle: '常规志愿', description: '在南门集合，跟着志愿者服务团参加一次志愿活动。', firstDescription: '第一次报名，队伍会统一前往海洋馆。签到、分组、照看来参观的小朋友，一个下午很快过去。', repeatDescription: '和志愿者服务团的同学一起完成常规志愿。搬物料、维持秩序、给来参加活动的人指路，时间会在忙碌里过去。', time: 3, energy: 15, fitnessCost: 3, money: 0, social: 6, mood: 4, limit: 2 },
+    dinnerTreat: { place: 'hotel', title: '请室友聚餐', description: '在红果园宾馆点一桌，把最近各忙各的几个人重新凑齐。结账时心疼一下，坐下来还是觉得值。', time: 1, energy: 0, fitnessCost: 0, money: 100, social: 6, mood: 6, limit: 1, hint: '可选社交支出，每学期一次。' },
     show: { place: 'auditorium', title: '看演出', description: '会堂今晚有演出。灯暗下来的时候，你才想起上次看戏还是高中。', time: 1, energy: 2, fitnessCost: 1, money: 40, mood: 8, social: 2, limit: 3 }
   };
   const ACTION_INVESTMENTS = {
@@ -172,7 +402,7 @@
     },
     sickVisit: {
       resource: 'time', min: 1, max: 3, default: 1, h: 1, s: 0.25, rewards: { mood: 24 }, label: '就诊与调整时间',
-      description: '费用按原安排支付，为就诊和之后的休息调整留出时间。',
+      description: '就诊可以恢复体能。费用按原安排支付，多留些时间休息有助于调整心情。',
       plans: ['你看完门诊便回去休息，先把眼前的安排放缓。', '你按门诊安排处理完，再留出一段安静调整的时间。', '你把后续事情往后挪，让就诊和休息不再挤在匆忙的空隙里。'],
       outcomes: { setback: '候诊比预想中久，回去时又惦记着手头的任务，情绪没能很快松下来。', limited: '就诊安排办妥了，心里安定一点，仍需要慢慢调整。', steady: '该办的事情处理好了，你终于能暂时放下担心，好好休息。', good: '你把要问的问题说清楚，也给后面的休息留出了空间，心里踏实许多。', surprise: '流程比预想中顺畅，你没有赶来赶去，回去时意外轻松了一些。' }
     },
@@ -190,6 +420,27 @@
     }
   };
   const EVENTS = {
+    zhouNingMeet: { priority: 5, title: '图书馆里的周宁', description: '你合上刚做完的习题，旁边的男生指了指你的教材：“你也选了这门课？我叫周宁。刚才那个知识点，我整理过一版笔记。”他把草稿纸轻轻推过来，纸角写着几个清楚的小标题。', trigger: '第一次在图书馆自习后，你认识了一位同年级同学', choices: [
+      { id: 'discuss', title: '自我介绍，聊聊刚才的题', description: '把自己的解法也写在纸上。你们发现，卡住的地方恰好可以互相补足。', fitnessCost: 0, preparation: 3, social: 2, mood: 2 },
+      { id: 'later', title: '交换姓名，约好下次一起学', description: '今天先收拾书包，记下他的名字。之后可以从人物关系网联系周宁。', fitnessCost: 0 }
+    ] },
+    aquariumVolunteerMeet: { priority: 6, title: '海洋馆志愿 · 南门集合', description: '南门旗杆下已经聚了七八个人。折叠桌上摊着签到表、矿泉水和一叠蓝色志愿马甲。一个抱著名单的女生从人群里快步过来，先低头看了眼表，又抬头看向你：“你也是来参加海洋馆志愿的吧？我是余知微，今天负责带队。”她把笔递过来，语速很快，却很清楚地补了一句：“先签个到，等会儿我们统一过去。第一次来的话，跟着我就行。”', trigger: '第一次参加海洋馆志愿，在南门集合', choices: [
+      { id: 'join', fitnessCost: 0, title: '跟她去签到', description: '你接过笔，在签到表上写下名字。余知微确认你这一栏没漏，抬手朝队伍点了点：“跟上，队伍在那边。”' }
+    ] },
+    yuZhiweiConfession: { priority: 7, title: '余知微的坦白', description: '志愿活动结束后，余知微让你在活动中心门口等一下。她把名单收进包里，站到你面前：“我想了很久，还是想当面问你。和我在一起，好不好？”', trigger: '与余知微的相识度达到满值', choices: [
+      { id: 'accept', fitnessCost: 0, title: '认真答应她', description: '你把自己的心意说清楚。她愣了一下，随即笑起来，像是终于放下了什么。', mood: 8, social: 3 },
+      { id: 'decline', fitnessCost: 0, title: '先做朋友', description: '你谢谢她的坦白，也把话说清楚。她点点头，没有追问，只说明天南门见。', mood: 1 }
+    ] },
+    yuZhiweiDate: { priority: 8, title: '交往后的周末', description: '周六下午没有志愿安排。余知微提前到了银杏大道，手里拿着两杯热饮，看见你就把其中一杯递过来：“今天不排名单，也不赶时间。你想走一圈，还是找个地方坐会儿？”', trigger: '与余知微交往后，她第一次主动约你', choices: [
+      { id: 'walk', fitnessCost: 0, title: '陪她沿银杏大道走一圈', description: '你们慢慢走了一段，聊的都是这周零碎的小事。她没催你，也没看表。', time: 0, mood: 6, social: 2 },
+      { id: 'sit', fitnessCost: 0, title: '找张长椅坐一会儿', description: '她把热饮放在脚边，讲起部门里新来的干事。你听着，偶尔接一句，她就笑。', time: 0, mood: 5, social: 1 }
+    ] },
+    zhouNingPresentation: { priority: 32, title: '周宁的课程展示', description: '周宁把整理好的笔记摊在桌上，却迟迟没开始讲：“题目我会做，可一想到站上讲台，脑子就空了。你能陪我练一遍吗？”这次，轮到你帮他迈出一步。', trigger: '相识度达到 30，并且至少一起学习过一次', choices: [
+      { id: 'outline', title: '一起梳理讲解顺序', description: '先把知识点连成清楚的顺序，再陪他讲一遍。充分准备能托住不稳定的发挥。', time: 1, energy: 8, fitnessCost: 2 },
+      { id: 'rehearse', title: '扮演听众，认真提问', description: '按正式展示的方式练习。你们的相识度、你的社交和当前心情会共同影响配合效果。', time: 1, energy: 6, fitnessCost: 2 },
+      { id: 'encourage', title: '鼓励他先试着讲一段', description: '认真听完，不急着纠正。先让他体验开口讲述的感觉。', time: 1, energy: 2, fitnessCost: 1 },
+      { id: 'later', title: '改天再安排', description: '先约好以后再练，不消耗资源或正式互动次数。下学期仍可重新安排。', fitnessCost: 0 }
+    ] },
     roommateCare: { priority: 10, title: '室友的关心', description: '晚上十一点，室友发来消息，说看你最近状态不太对，问要不要一起下楼吃点东西。消息后面跟了一个拍一拍。', trigger: '你最近回宿舍越来越晚，话也越来越少', choices: [
       { id: 'talk', fitnessCost: 0, title: '和室友聊一会儿', description: '下楼，边吃边把最近的破事倒一倒。', time: 1, mood: 15, social: 3 },
       { id: 'later', fitnessCost: 0, title: '先自己调整', description: '说声不用了，戴上耳机。今晚想一个人待着。' }
@@ -224,10 +475,15 @@
       { id: 'accept', fitnessCost: 0, title: '接下实习', description: '回复邮件，接受。实习从下周一开始。', chainEffect: 'accept' },
       { id: 'later', fitnessCost: 0, title: '下一学期再考虑', description: '先谢过，这学期抽不开身。名额以后还会再放出来。', chainEffect: 'defer' }
     ] },
+    // legacy：三期起实习链改用累计投入 + internshipMilestone 事件，本事件不再入队，仅供旧档 pendingEvent/eventHistory 读取与收尾。
     internshipReview: { priority: 51, chain: 'internship', node: 'completion', title: '实习的最后一天', description: '最后一次打卡，工位上贴的便利贴都清空了。带教老师问，证明和评语要现在开吗？', trigger: '实习期满了，工位上的东西已经收空', choices: [
       { id: 'complete', fitnessCost: 0, title: '办实习证明', description: '开好实习证明，盖上章。这段经历能写进简历了。', mood: 5, chainEffect: 'complete', experience: 'internship' },
       { id: 'later', fitnessCost: 0, title: '下学期再办', description: '先不急着办手续。除非这已经是最后一个学期。', chainEffect: 'postpone' },
       { id: 'abandon', fitnessCost: 0, title: '不开证明', description: '不办手续了。干过的活不会白干，只是简历上少了一行。', chainEffect: 'abandon' }
+    ] },
+    internshipMilestone: { priority: 52, chain: 'internship', node: 'milestone', title: '实习的十字路口', description: '带教老师看了眼你的工作量记录：该做的都做完了，证明随时能开。要现在收尾，还是再干一阵？', trigger: '你的实习投入已经达到了证明门槛', choices: [
+      { id: 'settle', fitnessCost: 0, title: '马上办证明', description: '把这段实习收尾，开好证明。经历能写进简历了。', mood: 5, chainEffect: 'complete', experience: 'internship' },
+      { id: 'continue', fitnessCost: 0, title: '继续实习', description: '先不办。继续投入还能拿日薪，之后随时可以在南门的实习投入卡上办证明。' }
     ] },
     campusDiscussion: { priority: 60, title: '图书馆里的偶遇', description: '旁边一桌压着声音讨论作业，你发现是同一门课。其中一个人抬头看见你，招了招手。', trigger: '你抬头，正好对上那桌人的目光', choices: [
       { id: 'discuss', title: '加入讨论', description: '拉开椅子坐过去。聊着聊着，卡住的点通了几处。', time: 1, energy: 5, fitnessCost: 1, preparation: 5, social: 3 },
@@ -283,12 +539,12 @@
       { id: 'later', fitnessCost: 0, title: '临时退出', description: '在后台站到散场，把演出看完了。' }
     ] },
     ticket1: { priority: 45, title: '春运抢票', description: '秋季学期进入尾声，寒假将近，宿舍群里开始流传抢票攻略。室友说，你回家的票还没买吧。', trigger: '秋季学期末，宿舍群里开始流传抢票攻略', choices: [
-      { id: 'buy', title: '定好闹钟抢票', description: '准点开抢，页面转了三圈。回家和开学返校的车次都安排好了。', time: 1, energy: 3, fitnessCost: 1, mood: 2 },
+      { id: 'buy', title: '定好闹钟抢票', description: '准点开抢，页面转了三圈。回家和开学返校的车次都安排好了，车票由家里另行承担。', time: 1, energy: 3, fitnessCost: 1, mood: 2 },
       { id: 'later', fitnessCost: 0, title: '寒假再说', description: '把群消息设成免打扰。' }
     ] },
     ticket2: { priority: 46, title: '返校的车', description: '寒假结束，该回北京上课了。你在家乡的车站等候返校列车，行李里装着家人准备的特产。', trigger: '春季开学，确认上一学期约好的返校行程', choices: [
       { id: 'board', title: '上车返校', description: '火车开动，家乡慢慢退后，北京和新的学期就在前面。', time: 1, energy: 5, fitnessCost: 1, mood: 6 },
-      { id: 'later', fitnessCost: 0, title: '另作返校安排', description: '原定车次不合适，你改签换乘，返校行程另外安排。' }
+      { id: 'later', fitnessCost: 0, title: '另作返校安排', description: '原定车次不合适，你改签换乘，返校行程另外安排，车票由家里另行承担。' }
     ] },
     ticket3: { priority: 47, title: '家乡特产', description: '假期结束返校，行李箱里塞满了家里塞给你的东西。你拎了一袋特产，分给宿舍。', trigger: '行李箱里塞满了家里塞给你的东西', choices: [
       { id: 'share', title: '分给室友', description: '特产摆了一桌，大家边吃边聊起各自的家乡。', time: 1, energy: 3, fitnessCost: 1, social: 6, mood: 6, experience: 'trip' },
@@ -307,16 +563,16 @@
       { id: 'later', fitnessCost: 0, title: '赶时间，先走了', description: '你绕开它。它也不恼，继续晒太阳。' }
     ] },
     canteen: { priority: 62, title: '益民餐厅新窗口', description: '群里有人发来消息：益民餐厅开了新窗口，队伍拐了两个弯，招牌菜每天都卖断货。', trigger: '新窗口的队伍拐了两个弯', choices: [
-      { id: 'queue', fitnessCost: 1, title: '排队尝一尝', description: '排到窗口，阿姨手一抖，多给了半勺。', time: 1, money: 20, mood: 6, energy: 3 },
+      { id: 'queue', fitnessCost: 1, title: '加餐尝鲜', description: '普通三餐已计入日常开支。今天额外花十元升级套餐，尝尝新窗口的招牌菜。', time: 1, money: 10, mood: 6, energy: 3 },
       { id: 'later', fitnessCost: 0, title: '人太多，改天', description: '拍了张菜单照片，发给室友。' }
     ] },
     card: { priority: 63, title: '地上的校园卡', description: '路上躺着一张校园卡，照片上的面孔有点眼熟，可能是隔壁班的。卡里余额还不少。', trigger: '地上躺着一张校园卡', choices: [
       { id: 'return', fitnessCost: 0, title: '交到失物招领', description: '登记的时候，失主在群里正好喊了一嗓子：卡丢了，急。', time: 1, social: 3, mood: 5 },
       { id: 'later', fitnessCost: 0, title: '放回原处', description: '你把它放回原地。' },
-      { id: 'pocket', fitnessCost: 0, title: '装进口袋', description: '揣进兜里。晚上睡觉前，你把卡塞到了枕头下面。', income: 50, mood: -8, flag: 'cardPocketed' }
+      { id: 'pocket', fitnessCost: 0, title: '装进口袋', description: '你用捡来的校园卡刷了五十元，省下自己的钱。消费记录也留了下来。', income: 50, mood: -8, flag: 'cardPocketed' }
     ] },
     cardTrace: { priority: 15, title: '校园卡消费记录', description: '保卫处贴出一张消费记录：丢卡当天，有人在超市刷了五十元。时间、地点和监控都对得上，失主正在等一个解释。', trigger: '保卫处贴出了消费记录', choices: [
-      { id: 'return', fitnessCost: 0, title: '主动归还并说明', description: '你把卡交回保卫处，补上了那五十元，也把这件事写进了检讨。', mood: -4, social: 2, clearFlag: 'cardPocketed' },
+      { id: 'return', fitnessCost: 0, title: '主动归还并说明', description: '你把卡交回保卫处并说明情况。赔偿五十元；余额不足先支付现有的钱，待还部分从后续收入中补齐。', money: 50, emergencyMoney: true, restitution: true, mood: -4, social: 2, clearFlag: 'cardPocketed' },
       { id: 'deny', fitnessCost: 0, title: '死不承认', description: '你说卡是捡的，钱不是你花的。保卫处把监控截图推到你面前。', ending: 'cardThief', reason: '你选择死不承认，保卫处调出了完整的消费记录。' },
       { id: 'run', fitnessCost: 0, title: '拔腿就跑', description: '你转身就跑，跑过银杏大道、南门和三个路口。监控拍得很清楚。', ending: 'cardThief', reason: '你选择拔腿就跑，监控把你跑过的每一个路口都拍了下来。' }
     ] },
@@ -356,12 +612,12 @@
       { id: 'listen', title: '进场听一场', description: '两个小时的讲座，你记了半页关键词。', time: 1, energy: 2, fitnessCost: 1, social: 3, mood: 3 },
       { id: 'later', fitnessCost: 0, title: '门口转转就走', description: '人太多了。你拍了张海报，发给同学。' }
     ] },
-    drama: { priority: 78, title: '毕业大戏', description: '会堂今晚是话剧社的毕业大戏。票卖得只剩最后几张，门口有人举着手机找票。', trigger: '门口有人举着手机找票', choices: [
+    drama: { priority: 78, title: '毕业大戏', description: '话剧社另有一场单独售票的毕业大戏，与刚才的普通演出不是同一场。门口有人举着手机找票。', trigger: '门口有人举着手机找票', choices: [
       { id: 'buy', fitnessCost: 0, title: '买票进去看', description: '谢幕时全场起立。你在掌声里坐了很久。', time: 1, money: 30, mood: 8 },
       { id: 'later', fitnessCost: 0, title: '看个海报就好', description: '你拍下剧名，想着下次早点买票。' }
     ] },
     alumniStory: { priority: 79, title: '校友分享会', description: '红果园宾馆的宴会厅在办校友返校会。一个学长端着杯子，讲他毕业后的第一份工作。', trigger: '宴会厅里传来掌声', choices: [
-      { id: 'listen', title: '坐下来听', description: '散场前，学长留了联系方式，说欢迎去他那实习。', time: 1, energy: 2, fitnessCost: 1, social: 4, mood: 3 },
+      { id: 'listen', title: '坐下来听', description: '散场前，学长留了联系方式，说欢迎去他那实习。', time: 1, energy: 2, fitnessCost: 1, social: 4, mood: 3, jobPreparation: 3 },
       { id: 'later', fitnessCost: 0, title: '不打扰他们', description: '你穿过大堂，去办自己的事。' }
     ] },
     frontDesk: { priority: 80, title: '周末帮工', description: '宾馆前台贴着招周末帮工的启事。时薪还行，就是得早起。', trigger: '前台贴着招工启事', choices: [
@@ -385,11 +641,11 @@
       { id: 'later', fitnessCost: 0, title: '不掺和', description: '你低头翻书。反正被点到的又不是你。' }
     ] },
     jobFair: { priority: 85, title: '招聘会海报', description: '南门布告栏贴出大型招聘会海报：上百家企业进校，时间就定在下周。路过的大四学长正对着海报拍照。', trigger: '布告栏前围了不少人', choices: [
-      { id: 'browse', title: '凑近看岗位', description: '扫了几个二维码，把感兴趣的展位记下来。', time: 1, energy: 2, fitnessCost: 1, social: 2, mood: 2 },
+      { id: 'browse', title: '凑近看岗位', description: '扫了几个二维码，把感兴趣的展位记下来。', time: 1, energy: 2, fitnessCost: 1, social: 2, mood: 2, jobPreparation: 4 },
       { id: 'later', fitnessCost: 0, title: '离毕业还早', description: '你摆摆手。海报上的字，以后再看。' }
     ] },
-    medicalInsurance: { priority: 86, title: '医保办理', description: '校医院的宣传栏贴出通知：大学生医保参保登记开始，门诊报销比例又调高了。', trigger: '宣传栏贴出医保通知', choices: [
-      { id: 'register', fitnessCost: 0, title: '登记参保', description: '排队交材料。从此看病买药，能报一点是一点。', time: 1, money: 100, mood: 3 },
+    medicalInsurance: { priority: 86, title: '医保办理', description: '校医院的宣传栏贴出通知：大学生医保参保登记开始，基础参保费用已由家里另行承担，来核对资料即可。', trigger: '宣传栏贴出医保通知', choices: [
+      { id: 'register', fitnessCost: 0, title: '登记参保', description: '免费核对参保资料，基础参保费用由家里另行承担。本次不改变校医院自付费用。', time: 1, mood: 3 },
       { id: 'later', fitnessCost: 0, title: '下次再说', description: '想着自己身体还行，先把这事放一放。' }
     ] },
     labNight: { priority: 87, title: '实验室通宵', description: '逸夫楼的实验室今晚灯火通明。师兄师姐们赶着跑最后一批数据，白板上写着倒计时。', trigger: '逸夫楼的灯亮到很晚', choices: [
@@ -401,7 +657,7 @@
       { id: 'later', fitnessCost: 0, title: '在门口看看', description: '音乐挺好听。你听了一会儿，转身走了。' }
     ] },
     memorial129: { priority: 89, season: 'autumn', title: '12·9 文艺汇演', description: '纪念「一二·九」运动的文艺汇演在天佑会堂拉开帷幕。整场演出从合唱到话剧，节目单厚厚一沓。', trigger: '天佑会堂挂出了横幅', choices: [
-      { id: 'watch', title: '进场看演出', description: '谢幕的时候全场起立。有人小声说：这台晚会排了三个月。', time: 1, energy: 2, fitnessCost: 1, money: 20, mood: 8, social: 3 },
+      { id: 'watch', title: '进场看演出', description: '谢幕的时候全场起立。有人小声说：这台免费校园汇演排了三个月。', time: 1, energy: 2, fitnessCost: 1, mood: 8, social: 3 },
       { id: 'later', fitnessCost: 0, title: '路过不进去', description: '门口转了一圈，拍了张节目单。' }
     ] }
   };
@@ -584,7 +840,7 @@
     'singer3:perform': [tier('light', '熟悉曲目上场', 4, 1), tier('steady', '认真准备整首歌', 10, 2), tier('deep', '编排完整舞台', 30, 3)],
     'contest2:compete': [tier('light', '检查核心部分', 4, 1), tier('steady', '完整模拟答辩', 12, 2), tier('deep', '深入验证与问答', 36, 3)],
     'seminar:attend': [tier('steady', '带着问题听讲', 3, 1), tier('deep', '整理资料并留下交流', 12, 2)],
-    'graduation:photos': [tier('light', '朋友互拍与简单冲印', 20, 1), tier('steady', '安排正式合影', 80, 2), tier('deep', '拍摄与制作相册', 240, 3)],
+    'graduation:photos': [tier('light', '朋友互拍与简单冲印', 20, 1), tier('steady', '安排正式合影', 80, 2), tier('deep', '拍摄与制作相册', 160, 3)],
     'cat:feed': [tier('light', '放下一小份猫粮', 3, 1), tier('steady', '准备食物并陪它一会儿', 10, 2)],
     'night:join': [tier('steady', '分享最近的事情', 5, 1), tier('deep', '放下手机认真倾听', 15, 2)],
     'lecture:listen': [tier('steady', '认真听完讲座', 2, 1), tier('deep', '准备问题与现场交流', 12, 2)],
@@ -596,6 +852,14 @@
   delete EVENT_INVESTMENTS['military2:perform'];
   for (const [id, tiers] of Object.entries(ACTION_TIERS)) ACTION_INVESTMENTS[id].tiers = tiers;
   for (const [id, tiers] of Object.entries(EVENT_TIERS)) EVENT_INVESTMENTS[id].tiers = tiers;
+  LEGACY_INVESTMENTS.events['graduation:photos'] = { ...EVENT_INVESTMENTS['graduation:photos'], tiers: EVENT_TIERS['graduation:photos'].map(item => item.id === 'deep' ? { ...item, amount: 240 } : { ...item }) };
+  for (const [id, wages] of [['work', [100, 200, 300]], ['internshipWork', [50, 100, 150]]]) {
+    LEGACY_INVESTMENTS.actions[id] = { ...ACTION_INVESTMENTS[id], tiers: ACTION_INVESTMENTS[id].tiers.map(item => ({ ...item })), outcomes: { ...ACTION_INVESTMENTS[id].outcomes } };
+    ACTION_INVESTMENTS[id].fixedIncome = true;
+    ACTION_INVESTMENTS[id].tiers = ACTION_INVESTMENTS[id].tiers.map((item, index) => ({ ...item, income: wages[index] }));
+    ACTION_INVESTMENTS[id].description = '选择明确的工作量和固定报酬，完成本次任务立即到账；体能与随机发挥不改变报酬。';
+    for (const key of Object.keys(ACTION_INVESTMENTS[id].outcomes)) ACTION_INVESTMENTS[id].outcomes[key] = '这一轮任务完成，约定的固定报酬已结算。';
+  }
   Object.assign(EVENT_INVESTMENTS['military1:join'], { default: 18, h: 18, max: 26, label: '整个军训的安排', description: '选择训练与汇演的整体安排。以下成本包含整个流程，汇演不再额外扣费。' });
   // Retain historical choice IDs for old saves, but offer one continuous training flow.
   for (const choice of EVENTS.military1.choices) if (['tug', 'choir'].includes(choice.id)) choice.legacyHidden = true;
@@ -658,13 +922,9 @@
     danceParty: { actions: ['clubWork'] },
     memorial129: { actions: ['show'], season: 'autumn', minElapsed: 8 }
   };
-  // 可选在线对话：relay 为云函数中转地址，空字符串表示关闭（NPC 只回本地台词）。
-  // 密钥只放在云函数的环境变量里，前端永远接触不到；未连接或超时自动回退本地台词。
-  const AI_CHAT = { relay: 'https://deepseek-relay-bsxioiwmxt.cn-hangzhou.fcapp.run', timeoutMs: 15000 };
-  // NPC 聊天规则：聊天不再纯观感，走统一规则入口 chatWithNpc（见 game.js）。
-  // 每条消息扣精力；学期内每个身份第一次搭话扣时间（整学期有上限）；
-  // 社交/心情按对话质量分档，学长学姐和老师（academicIdentities）还能指点学习进度（平时分）。
-  // identities 是校验白名单与历史标题用的完整身份表，需与 npc.js 的 IDENTITIES 保持一致（有测试守护）。
+  // 在线对话由本站游戏服务验证账号并统一计费。
+  const AI_CHAT = { relay: '/api/npc-chat', timeoutMs: 15000, maxAttempts: 3, agentMemory: true };
+  // 旧版路人聊天的身份和结算规则，用于校验存档与重放历史操作。
   const NPC_CHAT = {
     energyPerMessage: 1,
     timeFirstChatPerIdentity: 1,
@@ -676,7 +936,80 @@
     qualityEffects: { 0: {}, 1: { social: 1, mood: 2 }, 2: { social: 2, mood: 4 } },
     academicPrep: { 1: 3, 2: 5 }
   };
-  const api = { RULES, FITNESS_TIERS, BASKETBALL, TERM_NAMES, BACKGROUNDS, PLACES, ACTIONS, ACTION_INVESTMENTS, EVENTS, EVENT_INVESTMENTS, LEGACY_INVESTMENTS, ENDINGS, TERMINAL_ENDINGS, RANDOM_POOL, CAMPUS_SCHEDULE, RANDOM_CONTEXTS, AI_CHAT, NPC_CHAT };
+  // 「手头的事」抽屉：advisories(state) 只读推导用的全部玩家可见文案（game.js 填 {token}，模板内不写死数值）。
+  // 每条模板 = { title, detail, tag, tagTone }；tagTone 对应界面胶囊配色（go/todo/hot/gap/done/calm）。
+  const ADVISORIES = {
+    groupTitles: { chains: '挂着的链', duties: '欠着的事', windows: '快开的窗', directions: '往哪走', settled: '有了下落的' },
+    emptyNote: '暂时没有挂着的事，往哪走由你定。',
+    statusLabels: { idle: '未申请', active: '进行中', deferred: '暂缓申请', completed: '已完成', missed: '未完成', checked: '已核查' },
+    chains: {
+      reviewReady: { title: '{name} · 投入已满', detail: '第 {deadline} 学期开学答辩', tag: '待答辩', tagTone: 'go' },
+      active: { title: '{name} · 进行中', detail: '进度 {progress}/2 · 第 {deadline} 学期出结果', tag: '进行中', tagTone: 'go' },
+      // 实习链改用累计投入口径（三期）：progress 退役，按岗位门槛判定
+      internshipActive: { title: '{name} · 进行中', detail: '累计投入 时间 {workTime}/{reqTime} · 精力 {workEnergy}/{reqEnergy} · 第 {deadline} 学期结算不办会延期', tag: '进行中', tagTone: 'go' },
+      internshipSettleReady: { title: '{name} · 门槛已达标', detail: '累计投入 时间 {workTime}/{reqTime} · 精力 {workEnergy}/{reqEnergy} · 南门实习卡可办证明', tag: '可办证明', tagTone: 'go' },
+      idle: {
+        project: { title: '校园项目未申请', detail: '第 {minTerm}–{maxTerm} 学期可申请 · 门槛：本学期学习进度 ≥ {minPreparation}', tag: '可申请', tagTone: 'go' },
+        club: { title: '社团招新未申请', detail: '只在秋季学期开放（第 {minTerm}–{maxTerm} 学期内）', tag: '秋季限定', tagTone: 'go' },
+        internship: { title: '实习未申请', detail: '南门岗位库已开放 · 第 {minTerm}–{maxTerm} 学期可申请 · 先挑岗位再投简历', tag: '可申请', tagTone: 'go' }
+      },
+      deferred: { title: '{name}暂缓中', detail: '第 {nextTerm} 学期可再次申请', tag: '暂缓', tagTone: 'calm' },
+      deferredStale: { title: '{name}暂缓中', detail: '申请窗口已过（第 {maxTerm} 学期截止）', tag: '已过期', tagTone: 'calm' },
+      completed: { title: '{name}·已完成', detail: '经历已写入校园档案', tag: '已完成', tagTone: 'done' },
+      missed: { title: '{name}·未完成', detail: '已有的投入保留在档案里', tag: '未完成', tagTone: 'calm' }
+    },
+    duties: {
+      // 生病条目的 title 复用 game.js 的 ILLNESS_REASON，不在此重复
+      fitnessRetest: { title: '体测补测待参加', detail: '春季学期安排行动后触发', tag: '待办', tagTone: 'todo' },
+      retake: { title: '上学期有课程未达标', detail: '本学期开学补考', tag: '待办', tagTone: 'todo' },
+      cardDebt: { title: '校园卡欠款 {debt} 元', detail: '后续收入优先偿还', tag: '待还', tagTone: 'todo' }
+    },
+    windows: {
+      opening: { title: '新窗口即将开启', detail: '第 {minTerm} 学期起开放：求职准备、深造准备', tag: '预告', tagTone: 'todo' },
+      closingNext: { title: '{name}申请窗口', detail: '下学期截止，这是最后准备期', tag: '下学期截止', tagTone: 'todo' },
+      closingNow: { title: '{name}申请窗口', detail: '本学期截止，错过就关死', tag: '本学期截止', tagTone: 'hot' }
+    },
+    directions: {
+      // 方向名复用 evaluateEndings 的 option.title（'继续深造'/'进入就业'），不在此重复
+      unmet: '{label}（当前 {value}）',
+      allMet: '条件已全部满足',
+      tagUnmet: '还差 {count} 项', tagToneUnmet: 'gap',
+      tagMet: '条件已齐', tagToneMet: 'done'
+    },
+    // 意向锁定后的目标差距卡：positionAvailability 的 gaps 已是填充后的行，rows 供其内部填充。
+    targetPosition: {
+      title: '目标：{title}',
+      tagGap: '还差 {count} 项', tagToneGap: 'gap',
+      tagReady: '可申请', tagToneReady: 'go',
+      readyDetail: '门槛已齐，南门可以投递了',
+      rows: {
+        windowEarly: '第 {min} 学期起开放（现在第 {term} 学期）',
+        windowLate: '招聘窗口已过（第 {max} 学期截止）',
+        grade: '平均成绩 ≥ {grade}，还差 {delta} 分',
+        gradeDiscount: '你的专业对口，成绩线降至 {discounted}',
+        resumeAny: '简历要件至少其一：{labels}（均缺）',
+        resumeMissing: '缺简历要件：{label}',
+        chainActive: '当前实习仍在进行中',
+        chainMissed: '这条实习链已标记未完成，不能再次申请',
+        reapply: '上一段实习后要隔一学年，第 {term} 学期起可再申'
+      }
+    }
+  };
+  // 个人作品单独展示；岗位要件继续按实习、项目、竞赛、社团四类经历判定。
+  const RESUME = {
+    sections: [
+      { id: 'internship', title: '实习经历' },
+      { id: 'project', title: '项目经历' },
+      { id: 'contest', title: '竞赛经历' },
+      { id: 'club', title: '社团经历' },
+      { id: 'portfolio', title: '个人作品' },
+      { id: 'showcase', title: '兴趣与展演' },
+      { id: 'dormMemory', title: '宿舍纪念' }
+    ],
+    othersNote: '另有：{list}，共 {count} 项校园经历。'
+  };
+  const api = { RULES, BASKETBALL, FAMILIES, ACTION_EXTRAS, GROWTH_NODES, GROWTH_DIMENSIONS, BUDGET_DIMENSIONS, DEFAULT_BUDGET, BUDGET_CONFIG_VERSION, FITNESS_TIERS, TERM_NAMES, BACKGROUNDS, PLACES, ACTIONS, ACTION_INVESTMENTS, EVENTS, EVENT_INVESTMENTS, LEGACY_INVESTMENTS, ENDINGS, TERMINAL_ENDINGS, RANDOM_POOL, CAMPUS_SCHEDULE, RANDOM_CONTEXTS, AI_CHAT, NPC_CHAT, ADVISORIES, RESUME, COMPANIES, POSITIONS };
+  api.LIBRARY_STUDY = LIBRARY_STUDY;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CampusConfig = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

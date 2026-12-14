@@ -1,0 +1,155 @@
+[
+  {
+    "id": "shift-solved",
+    "domain": "志愿",
+    "title": "临时换班确认完成",
+    "familiarity": 70,
+    "facts": ["余知微担心海洋馆临时少人，已经和玩家重排过名单和班次。"],
+    "turns": [{ "speaker": "余知微", "text": "我还是怕有人没收到改班通知。" }],
+    "latest": "沈妍在群里确认了，所有人都回了收到。",
+    "expected": {
+      "state": "emotion",
+      "main": ["释然", "安心", "欣慰"],
+      "level": [1, 2],
+      "secondary": ["感激", "开心"],
+      "evidence": ["F1", "U"],
+      "reason": "她担心的通知问题得到确认，可以放下这件事。"
+    }
+  },
+  {
+    "id": "list-reordered",
+    "domain": "志愿",
+    "title": "名单被擅自改顺序",
+    "familiarity": 70,
+    "facts": ["余知微把第二天志愿名单交给玩家核对，强调过不能改顺序。"],
+    "turns": [{ "speaker": "余知微", "text": "这份名单别再动，我按组排好了。" }],
+    "latest": "玩家把两个组的人调换了，说这样更顺。",
+    "expected": {
+      "state": "emotion",
+      "main": ["恼火", "烦躁", "担忧"],
+      "level": [2, 3],
+      "secondary": ["失望", "无奈"],
+      "evidence": ["F1", "U"],
+      "reason": "她已经明确说过不能改，改动又会增加现场协调风险。"
+    }
+  },
+  {
+    "id": "interview-praise",
+    "domain": "学业",
+    "title": "采访写作被当范例",
+    "familiarity": 50,
+    "facts": ["余知微刚交采访写作作业，写的是食堂阿姨。她准备了八个问题，实际只问出三个。"],
+    "turns": [{ "speaker": "余知微", "text": "老师说我的稿子细节抓得不错。" }],
+    "latest": "老师还把你那段录音整理稿当范例了。",
+    "expected": {
+      "state": "emotion",
+      "main": ["开心", "自豪", "欣慰"],
+      "level": [2, 2],
+      "secondary": ["害羞", "感激"],
+      "evidence": ["F1", "U"],
+      "reason": "她为这门课费过劲，成果被认可会同时高兴和有点不好意思。"
+    }
+  },
+  {
+    "id": "novel-spoiler",
+    "domain": "兴趣",
+    "title": "小说被剧透",
+    "familiarity": 70,
+    "facts": ["余知微在读一本人物关系很细的小说，刚看到一半。"],
+    "turns": [{ "speaker": "余知微", "text": "别剧透，我还在猜谁在说谎。" }],
+    "latest": "玩家说最后那个人是凶手的双胞胎。",
+    "expected": {
+      "state": "emotion",
+      "main": ["恼火", "烦躁"],
+      "level": [1, 2],
+      "secondary": ["逗乐", "失望"],
+      "evidence": ["T1", "U"],
+      "reason": "她提前说过别剧透，被破坏阅读乐趣会不悦，但关系近时也可能被气笑。"
+    }
+  },
+  {
+    "id": "handwriting-praise",
+    "domain": "兴趣",
+    "title": "练字被认真夸",
+    "familiarity": 70,
+    "facts": ["余知微练硬笔字，心烦时会抄歌词或菜谱，不觉得自己写得多好。"],
+    "turns": [{ "speaker": "余知微", "text": "今天手有点抖，这页写得一般。" }],
+    "latest": "玩家说她这页字写得真好看。",
+    "expected": {
+      "state": "emotion",
+      "main": ["害羞", "开心", "欣慰"],
+      "level": [1, 2],
+      "secondary": ["逗乐", "感激"],
+      "evidence": ["F1", "T1", "U"],
+      "reason": "她先贬低过自己的字，被认真夸会不好意思，也会受用。"
+    }
+  },
+  {
+    "id": "arrived-late",
+    "domain": "约定",
+    "title": "集合迟到一小时",
+    "familiarity": 70,
+    "facts": ["余知微和玩家约好六点在南门集合，她提前到了。"],
+    "turns": [{ "speaker": "余知微", "text": "你到哪儿了？队伍快出发了。" }],
+    "latest": "玩家七点才到，说路上刷手机坐过站了。",
+    "expected": {
+      "state": "emotion",
+      "main": ["恼火", "失望", "烦躁"],
+      "level": [2, 3],
+      "secondary": ["无奈", "担忧"],
+      "evidence": ["F1", "T1", "U"],
+      "reason": "她重视时间和名单，迟到一小时且理由随意，会生气也会担心队伍安排。"
+    }
+  },
+  {
+    "id": "short-reply",
+    "domain": "日常",
+    "title": "普通短回应",
+    "familiarity": 70,
+    "facts": ["两人刚聊完活动安排，没有新的坏消息。"],
+    "turns": [{ "speaker": "余知微", "text": "那明天南门见。" }],
+    "latest": "嗯。",
+    "expected": {
+      "state": "steady",
+      "main": [],
+      "level": [0, 0],
+      "secondary": [],
+      "evidence": ["U"],
+      "reason": "普通确认，不需要把短回应解释成情绪或意象。"
+    }
+  },
+  {
+    "id": "dating-miss",
+    "domain": "恋爱",
+    "title": "交往后说想她",
+    "familiarity": 100,
+    "facts": ["余知微和玩家已经在交往，今天各自忙了一天。"],
+    "turns": [{ "speaker": "余知微", "text": "今天事情有点多，刚坐下。" }],
+    "latest": "玩家说有点想她。",
+    "expected": {
+      "state": "emotion",
+      "main": ["害羞", "开心", "欣慰"],
+      "level": [1, 2],
+      "secondary": ["逗乐", "感激"],
+      "evidence": ["F1", "U"],
+      "reason": "交往后她会更放松，但被直白说想念仍会不好意思。"
+    }
+  },
+  {
+    "id": "delegation-regret",
+    "domain": "团队",
+    "title": "替搭档排班被指出",
+    "familiarity": 70,
+    "facts": ["余知微替沈妍排了班，沈妍之前说过想自己决定。"],
+    "turns": [{ "speaker": "余知微", "text": "我想着先把班排满，省得她再操心。" }],
+    "latest": "沈妍说：下次先问我。",
+    "expected": {
+      "state": "emotion",
+      "main": ["内疚", "懊恼", "不自在"],
+      "level": [2, 2],
+      "secondary": ["为难", "感激"],
+      "evidence": ["F1", "T1", "U"],
+      "reason": "她意识到自己又把别人的选择一起做了，被搭档直接指出会自责。"
+    }
+  }
+]

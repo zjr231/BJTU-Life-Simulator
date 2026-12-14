@@ -5,19 +5,61 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>北交人生 · 校园地图</title>
   <meta name="theme-color" content="#142b25">
+  <link rel="icon" href="assets/branding/favicon-20261126.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="512x512" href="assets/branding/app-icon-20261126.png">
+  <link rel="apple-touch-icon" href="assets/branding/apple-touch-icon-20261126.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="北交人生">
   <meta name="format-detection" content="telephone=no">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="preload" as="image" href="assets/campus-map-20261124.webp" fetchpriority="high">
+  <link rel="preload" as="image" href="assets/start-screen-campus.webp">
+  <link rel="stylesheet" href="styles.css?v=20261204-yu-chen">
 </head>
 <body>
-  <main class="game-shell" aria-label="北交人生校园地图">
+  <section class="start-screen" id="startScreen" aria-label="北交人生启动页">
+    <div class="start-glow" aria-hidden="true"></div>
+    <div class="start-card">
+      <p class="start-kicker">BJTU LIFE SIMULATOR</p>
+      <h1>北交人生</h1>
+      <p class="start-lead">四年，从今天开始。每一次安排都会留下痕迹。</p>
+      <div class="start-menu">
+        <button type="button" class="start-action is-primary" id="startContinue" disabled>
+          <span>继续游戏</span><small id="startContinueNote">读取存档</small>
+        </button>
+        <button type="button" class="start-action" id="startNew">
+          <span>新游戏</span><small>从入学开始</small>
+        </button>
+        <button type="button" class="start-action" id="startSettings">
+          <span>设置</span><small>声音、动画与玩法说明</small>
+        </button>
+        <button type="button" class="start-action is-quiet" id="startExit">
+          <span>退出</span><small>关闭页面</small>
+        </button>
+      </div>
+      <section class="start-settings" id="startSettingsPanel" hidden aria-label="启动设置">
+        <button type="button" class="utility-button" id="startSoundButton">声音:开</button>
+        <button type="button" class="utility-button" id="startMotionButton">动画效果:开</button>
+        <button type="button" class="utility-button" id="startHelpButton">玩法说明</button>
+        <button type="button" class="utility-button" id="startResetTips">重置新手提示</button>
+        <button type="button" class="utility-button" id="startSettingsBack">返回</button>
+      </section>
+      <p class="start-status" id="startStatus" role="status"></p>
+      <p class="start-data-notice">保存进度或达成结局时，游戏会上传本局存档（含昵称、行动和人物对话），供开发团队分析玩法。</p>
+      <p class="start-version" id="startVersion"></p>
+    </div>
+  </section>
+  <main class="game-shell" id="gameShell" aria-label="北交人生校园地图">
     <section class="map-screen" id="mapScreen">
+      <section class="map-orientation" aria-labelledby="mapOrientationTitle">
+        <h2 id="mapOrientationTitle">请横屏查看校园地图</h2>
+        <p>把手机横过来，地图会放大，地点更容易点到。</p>
+        <button type="button" id="mapPortraitContinue">继续竖屏</button>
+      </section>
       <div class="map-layer" id="mapLayer">
-        <img class="map-art" src="assets/campus-map-reference.png" alt="北交大主校区地点交互地图">
+        <img class="map-art" src="assets/campus-map-20261124.webp" alt="北交大主校区地点交互地图" fetchpriority="high" decoding="async">
         <div class="map-wash"></div>
-        <div class="npc-layer" id="npcLayer" aria-hidden="true"></div>
+        <div class="animal-layer" id="animalLayer" hidden></div>
 
         <button class="map-hotspot hotspot-activity" data-place="activity" aria-label="进入学生活动中心">
           <span class="pin-ring"><span class="pin-core"></span></span>
@@ -80,10 +122,14 @@
             <span class="player-sub" id="playerLabel">北交人生 · 等待入学</span>
           </div>
           <div class="player-chips">
-            <span class="term-chip"><span class="term-dot"></span><span id="termLabel">大一上 · 第 1 学期</span></span>
-            <span class="season-chip" id="seasonLabel" data-season="none" title="当前季节">—</span>
-            <span class="resource-chip is-clickable" id="timeLabel" data-attr="time" role="button" tabindex="0">时间 12 / 12</span>
-            <span class="resource-chip is-clickable" id="moneyLabel" data-attr="money" role="button" tabindex="0">钱包 1000 元</span>
+            <div class="player-chip-row">
+              <span class="term-chip"><span class="term-dot"></span><span id="termLabel">大一上 · 第 1 学期</span></span>
+              <span class="season-chip" id="seasonLabel" data-season="none" title="当前季节">—</span>
+            </div>
+            <div class="player-chip-row">
+              <span class="resource-chip is-clickable" id="timeLabel" data-attr="time" role="button" tabindex="0">时间 12 / 12</span>
+              <span class="resource-chip is-clickable" id="moneyLabel" data-attr="money" role="button" tabindex="0">钱包 1000 元</span>
+            </div>
           </div>
         </div>
 
@@ -91,48 +137,55 @@
           <div class="vital" data-vital="energy" data-attr="energy" role="button" tabindex="0">
             <span class="vital-icon" aria-hidden="true">⚡</span>
             <span class="vital-label">精力</span>
-            <span class="vital-track"><i id="barEnergy" style="width:80%"></i></span>
+            <span class="vital-track"><i id="barEnergy" style="height:80%"></i></span>
             <b class="vital-value" id="valueEnergy">80</b>
           </div>
           <div class="vital" data-vital="mood" data-attr="mood" role="button" tabindex="0">
             <span class="vital-icon" aria-hidden="true">☀</span>
             <span class="vital-label">心情</span>
-            <span class="vital-track"><i id="barMood" style="width:70%"></i></span>
+            <span class="vital-track"><i id="barMood" style="height:70%"></i></span>
             <b class="vital-value" id="valueMood">70</b>
           </div>
           <div class="vital" data-vital="fitness" data-attr="fitness" role="button" tabindex="0">
             <span class="vital-icon" aria-hidden="true">◎</span>
             <span class="vital-label">体能</span>
-            <span class="vital-track"><i id="barFitness" style="width:50%"></i></span>
+            <span class="vital-track"><i id="barFitness" style="height:50%"></i></span>
             <b class="vital-value" id="valueFitness">50</b>
           </div>
           <div class="vital" data-vital="social" data-attr="social" role="button" tabindex="0">
             <span class="vital-icon" aria-hidden="true">☺</span>
             <span class="vital-label">社交</span>
-            <span class="vital-track"><i id="barSocial" style="width:20%"></i></span>
+            <span class="vital-track"><i id="barSocial" style="height:20%"></i></span>
             <b class="vital-value" id="valueSocial">20</b>
           </div>
           <div class="vital vital-learning" data-vital="learning" data-attr="learning" role="button" tabindex="0">
             <span class="vital-icon" aria-hidden="true">✎</span>
             <span class="vital-label">学习</span>
-            <span class="vital-track"><i id="barPreparation" style="width:0%"></i></span>
+            <span class="vital-track"><i id="barPreparation" style="height:0%"></i></span>
             <b class="vital-value" id="valuePreparation">0</b>
           </div>
         </div>
 
-        
+
 
 <nav class="app-menu" id="appMenu" aria-label="功能导航">
-          <button type="button" class="app-menu-button" data-panel="status" aria-expanded="false">角色</button>
-          <button type="button" class="app-menu-button" data-panel="term" aria-expanded="false">学业</button>
-          <button type="button" class="app-menu-button" data-panel="goals" aria-expanded="false">发展</button>
-          <button type="button" class="app-menu-button" data-panel="records" aria-expanded="false">记录</button>
-          <button type="button" class="app-menu-button" data-panel="saves" aria-expanded="false">存档</button>
-          <button type="button" class="app-menu-button" data-panel="settings" aria-expanded="false">设置</button>
+          <button type="button" class="app-menu-button" data-panel-group="character" aria-expanded="false">角色</button>
+          <button type="button" class="app-menu-button" data-panel-group="academic" aria-expanded="false">学业</button>
+          <button type="button" class="app-menu-button" data-panel-group="tasks" aria-expanded="false">手头的事<span class="menu-badge" id="advisoryBadge" hidden></span></button>
+          <button type="button" class="app-menu-button" data-panel-group="system" aria-expanded="false">系统</button>
         </nav>
       </header>
 
       <div class="season-notice" id="seasonNotice" hidden role="status" aria-live="polite"></div>
+
+      <aside class="semester-dock" id="semesterDock" hidden aria-label="学期进度与结束学期" aria-live="polite">
+        <div class="semester-dock-copy">
+          <span class="semester-dock-urgent" id="semesterDockUrgent" hidden>时间已用完</span>
+          <b id="semesterDockTerm">第 1 学期</b>
+          <small id="semesterDockNext">自由安排</small>
+        </div>
+        <button type="button" id="endTermQuick">结束学期并考试</button>
+      </aside>
 
 <div class="profile-popover" id="avatarPopover" hidden aria-label="头像">
           <div class="profile-popover-head">
@@ -164,9 +217,39 @@
           </div>
         </div>
 
-        
+
+
+      <nav class="growth-rail" aria-label="校园养成入口">
+        <button type="button" id="growthToggle" aria-controls="panelGrowth" aria-expanded="false" hidden>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 27V14m0 7C7 21 4 15 5 8c8-1 11 4 11 9m0-3c0-7 5-11 12-10 1 8-4 13-12 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>校园养成</span><small id="growthCount">0 / 16</small>
+        </button>
+      </nav>
 
       <div class="app-panels" id="appPanels">
+        <nav class="panel-subnav" id="panelSubnav" aria-label="当前分组" hidden></nav>
+        <section class="app-panel" id="panelGrowth" data-panel-name="growth" hidden aria-labelledby="growthTitle">
+          <header class="growth-header">
+            <h3 id="growthTitle" tabindex="-1">校园养成 <span>· 我的大学生活</span></h3>
+            <button type="button" class="growth-compact-back" data-growth-back="1">← 返回列表</button>
+            <button type="button" class="growth-close" id="growthClose" aria-label="收起校园养成">✕</button>
+          </header>
+          <div class="growth-layout" id="growthLayout">
+            <aside class="growth-inspector" aria-label="所选节点详情">
+              <div id="growthDetails" tabindex="-1" aria-live="polite"></div>
+              <div class="growth-overview" id="growthOverview"></div>
+              <div id="growthPurchase"></div>
+              <p class="growth-notice" id="growthNotice" role="status" aria-live="polite"></p>
+            </aside>
+            <section class="growth-tree" aria-label="校园养成节点图">
+              <div class="growth-tree-heading"><div class="growth-tabs" id="growthTabs" role="tablist" aria-label="养成分类"></div></div>
+              <div class="growth-nodes" id="growthNodes" role="tabpanel" aria-live="polite"></div>
+              <div class="growth-legend" aria-label="节点状态说明">
+                <span><i class="is-owned"></i>已拥有</span><span><i class="is-ready"></i>可添置</span><span><i class="is-locked"></i>条件未满足</span><span><i class="is-short"></i>余额不足</span>
+              </div>
+            </section>
+          </div>
+        </section>
         <section class="app-panel" id="panelStatus" data-panel-name="status" hidden aria-label="角色">
           <h3 class="app-panel-title">角色</h3>
           <div class="profile-card">
@@ -177,31 +260,48 @@
             </div>
           </div>
           <div class="panel-list" id="profileBrief"></div>
-          <p class="app-panel-note">点击顶部状态条可以查看每项属性的获取方式和作用。</p>
+          <p class="app-panel-note" id="energyLabel">精力 80 / 100</p>
+          <div class="status-grid" id="mapStats"></div>
           <p class="fitness-warning" id="fitnessWarning" hidden></p>
           <div class="panel-actions">
             <button class="utility-button" id="backgroundButton" type="button">入学背景</button>
           </div>
-          <div id="mapStats" hidden aria-hidden="true"></div>
         </section>
 
         <section class="app-panel" id="panelTerm" data-panel-name="term" hidden aria-label="学业">
           <h3 class="app-panel-title">学业</h3>
           <div class="panel-list" id="termBrief"></div>
-          <p class="app-panel-note" id="termNote">安排完行动后，结束学期进入期末考试。</p>
           <button class="end-term-button" id="endTermButton" type="button">结束学期</button>
         </section>
 
-        <section class="app-panel" id="panelGoals" data-panel-name="goals" hidden aria-label="发展与事件链">
-          <h3 class="app-panel-title">发展与事件链</h3>
-          <div class="panel-list" id="directionBrief"></div>
-          <p class="app-panel-note">事件链进度与毕业条件详见「记录」。</p>
+        <section class="app-panel" id="panelGoals" data-panel-name="goals" hidden aria-label="手头的事">
+          <header class="advisory-header">
+            <h3 class="app-panel-title">手头的事</h3>
+            <button type="button" class="advisory-close" id="advisoryClose" aria-label="收起手头的事">✕</button>
+          </header>
+          <div class="advisory-board" id="advisoryList"></div>
         </section>
 
-        <section class="app-panel" id="panelRecords" data-panel-name="records" hidden aria-label="成长记录">
+        <section class="app-panel" id="panelResume" data-panel-name="resume" hidden aria-label="简历">
+          <header class="advisory-header">
+            <h3 class="app-panel-title">我的简历</h3>
+            <button type="button" class="advisory-close" id="resumeClose" aria-label="收起简历">✕</button>
+          </header>
+          <div class="resume-body" id="resumeBody"></div>
+        </section>
+
+        <section class="app-panel" id="panelRelationships" data-panel-name="relationships" hidden aria-label="人物关系网">
+          <h3 class="app-panel-title">人物关系网</h3>
+          <div id="relationshipList"></div>
+        </section>
+
+        <section class="app-panel" id="panelRecords" data-panel-name="records" data-record-view="timeline" hidden aria-label="成长记录">
           <h3 class="app-panel-title">成长记录</h3>
           <div class="record-summary" id="recordSummary"></div>
-          <p class="app-panel-note record-legend">按学期归档：日常行动；基础事件由学期、成绩或状态条件触发；突发事件在日常行动中随机出现；事件链记录项目 / 社团 / 实习的申请、投入与成果确认；学业节点记录选课、考试与结算。</p>
+          <nav class="record-mobile-views" aria-label="成长记录视图">
+            <button type="button" data-record-view-button="timeline" aria-pressed="true">时间线</button>
+            <button type="button" data-record-view-button="chains" aria-pressed="false">事件链进度</button>
+          </nav>
           <div class="record-chains" id="recordChains"></div>
           <div class="record-toolbar">
             <span class="record-toolbar-title">时间线</span>
@@ -221,7 +321,6 @@
 
         <section class="app-panel" id="panelSaves" data-panel-name="saves" hidden aria-label="存档">
           <h3 class="app-panel-title">存档</h3>
-          <p class="app-panel-note">共 3 个栏位；学期结算与毕业确认后自动保存到当前栏位。</p>
           <div class="panel-grid-2">
             <button class="utility-button" id="saveButton" type="button">保存进度</button>
             <button class="utility-button" id="loadButton" type="button">读取进度</button>
@@ -236,13 +335,18 @@
             <button class="utility-button" id="motionButton" type="button" aria-pressed="false">动画效果:开</button>
             <button class="utility-button" id="hotspotButton" type="button" aria-pressed="false">热点提示:开</button>
             <button class="utility-button" id="resetAvatarButton" type="button">恢复默认头像</button>
+            <button class="utility-button" id="feedbackButton" type="button">反馈与建议</button>
             <button class="utility-button" id="helpButton" type="button">玩法说明</button>
+            <button class="utility-button" id="homeButton" type="button">返回主菜单</button>
             <button class="utility-button" id="restartButton" type="button">重新开始</button>
+            <button class="utility-button" id="exitGameButton" type="button">退出游戏</button>
           </div>
           <p class="app-panel-note" id="versionNote">版本信息</p>
           <div id="debugPanel" hidden><p id="debugSummary"></p><button type="button" class="utility-button" id="exportLogButton">导出复现日志</button></div>
         </section>
       </div>
+      <div class="drawer-scrim" aria-hidden="true"></div>
+
     </section>
 
     <section class="place-screen" id="placeScreen" aria-hidden="true" inert>
@@ -264,14 +368,78 @@
     <dialog class="basketball-dialog" id="basketballDialog" aria-label="投篮小游戏">
       <div class="basketball-shell">
         <div class="basketball-hud">
+          <div class="basketball-companion" id="basketballCompanionNotice" hidden><img alt="" hidden><span></span></div>
           <div class="basketball-stat"><span>时间</span><b id="basketballTime">60</b></div>
           <div class="basketball-stat"><span>得分</span><b id="basketballScore">0</b></div>
           <div class="basketball-stat"><span>命中</span><b id="basketballHits">0</b></div>
-          <button type="button" class="basketball-quit" id="basketballQuit">结束本局</button>
+          <div class="basketball-actions">
+            <button type="button" class="basketball-quit" id="basketballCancel">取消本局</button>
+            <button type="button" class="basketball-quit" id="basketballQuit">结束本局</button>
+          </div>
         </div>
         <canvas id="basketballCanvas" tabindex="0" aria-label="移动鼠标调整瞄准，点击直接投篮；键盘方向键调整，空格出手"></canvas>
-        <p class="basketball-help">移动鼠标调整瞄准，点击直接投篮；距离越远力度越大，每 0.5 秒最多出手一次。</p>
       </div>
+    </dialog>
+
+    <dialog class="animal-dialog" id="animalDialog" aria-labelledby="animalTitle">
+      <div class="animal-world" id="animalWorld">
+        <div class="animal-landscape" aria-hidden="true"></div>
+        <div class="animal-actor">
+          <div class="animal-shadow" aria-hidden="true"></div>
+          <div class="animal-portrait" aria-hidden="true">
+            <div class="animal-reaction">
+              <canvas id="animalMotionCanvas" class="animal-motion-canvas" hidden></canvas>
+              <span class="animal-cat-preview"></span>
+              <span class="animal-frame animal-frame-alert"></span>
+              <span class="animal-frame animal-frame-calm"></span>
+              <span class="animal-frame animal-frame-petted"></span>
+              <span class="animal-frame animal-frame-startled"></span>
+              <span class="animal-frame animal-frame-special"></span>
+              <span class="animal-frame animal-frame-standing"></span>
+              <span class="animal-frame animal-frame-lying"></span>
+            </div>
+          </div>
+          <div class="animal-portrait-loading" id="animalPortraitLoading" role="status" aria-live="polite" hidden>
+            <span class="animal-portrait-loading-spinner" aria-hidden="true"></span>
+            <span>正在加载图片</span>
+          </div>
+          <p class="animal-speech" id="animalSpeech" role="status"></p>
+        </div>
+        <button type="button" class="animal-pet-target" id="animalPetTarget" hidden></button>
+        <div class="animal-hand" id="animalHand" aria-hidden="true"><span></span></div>
+        <header class="animal-hud">
+          <div>
+            <p class="animal-place" id="animalPlace"></p>
+            <h2 id="animalTitle" tabindex="-1"></h2>
+            <div class="cat-archive-actions" id="catArchiveActions">
+              <button type="button" data-cat-panel="profile" aria-haspopup="dialog">猫咪档案</button>
+              <button type="button" data-cat-panel="album" aria-haspopup="dialog">猫咪相册</button>
+            </div>
+          </div>
+          <div class="animal-hud-right">
+            <div class="animal-balance"><span>心情 <b id="animalMood"></b></span><span>已互动 <b id="animalVisits"></b> 次</span></div>
+            <button type="button" class="animal-exit" id="animalExit" aria-label="结束偶遇，返回地图">返回地图</button>
+          </div>
+        </header>
+        <footer class="animal-controls" id="animalControls" hidden>
+          <div class="animal-cue-block">
+            <p class="animal-cue" id="animalCue" aria-live="polite"></p>
+            <p class="animal-detail" id="animalDetail"></p>
+          </div>
+          <div class="animal-buttons" id="animalButtons"></div>
+        </footer>
+      </div>
+    </dialog>
+
+    <dialog class="cat-archive-dialog" id="catArchiveDialog" aria-labelledby="catArchiveTitle">
+      <header class="cat-archive-header">
+        <div>
+          <p id="catArchiveSeries">薛定谔的猫</p>
+          <h2 id="catArchiveTitle" tabindex="-1"></h2>
+        </div>
+        <button type="button" id="catArchiveClose" aria-label="关闭弹层">关闭</button>
+      </header>
+      <div class="cat-archive-content" id="catArchiveContent"></div>
     </dialog>
 
     <dialog class="term-dialog" id="termDialog" aria-labelledby="dialogTitle">
@@ -284,18 +452,73 @@
     </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </main>
-  <script src="config.js"></script>
-  <script src="courses.js"></script>
-  <script src="rng.js"></script>
-  <script src="state-validation.js"></script>
-  <script src="game.js"></script>
-  <script src="save.js"></script>
-  <script src="audio.js"></script>
-  <script src="sms.js"></script>
-  <script src="npc.js"></script>
-  <script src="season.js"></script>
-  <script src="vendor/planck.min.js"></script>
-  <script src="basketball.js"></script>
-  <script src="app.js"></script>
+  <dialog class="term-dialog feedback-dialog" id="feedbackDialog" aria-labelledby="feedbackTitle">
+    <p class="dialog-kicker">北交人生 · 一点反馈</p>
+    <h2 id="feedbackTitle" tabindex="-1">如果你愿意，想听听你的感受</h2>
+    <p id="feedbackIntro">已经走过两个学期了。方便的话，想请你留一两句：哪一段让你觉得有意思，哪里让你卡住、觉得不平衡或不太顺手？不写也完全没关系。</p>
+    <form id="feedbackForm">
+      <label for="feedbackSuggestion">想说的话 <small>选填</small></label>
+      <textarea id="feedbackSuggestion" maxlength="1000" rows="4" placeholder="可以只写一句，也可以多说一点。"></textarea>
+      <label class="feedback-optout"><input type="checkbox" id="feedbackOptOut"> 以后不再自动提醒</label>
+      <p class="dialog-note feedback-note">设置里仍然可以随时反馈。</p>
+      <p id="feedbackDialogStatus" role="status"></p>
+      <div class="dialog-buttons">
+        <button type="button" class="secondary" id="feedbackSkip">这次先跳过</button>
+        <button type="submit" id="feedbackSubmit">留下建议</button>
+      </div>
+    </form>
+  </dialog>
+  <div class="coach-layer" id="coachLayer" hidden aria-live="polite">
+    <div class="coach-spotlight" id="coachSpotlight" aria-hidden="true"></div>
+    <div class="coach-bubble" id="coachBubble">
+      <p id="coachText"></p>
+      <div class="coach-actions">
+        <button type="button" class="coach-skip" id="coachSkip">跳过</button>
+        <button type="button" id="coachNext">下一步</button>
+      </div>
+    </div>
+  </div>
+  <button type="button" id="developerBadge" class="developer-badge" hidden>测试中 · 打开面板</button>
+  <dialog id="developerPanel" class="developer-panel" aria-labelledby="developerTitle">
+    <header class="dev-header">
+      <div class="dev-heading"><h2 id="developerTitle">测试面板</h2><span data-dev-mode></span></div>
+      <div class="dev-buttons"><button type="button" data-dev-action="exit" title="退出测试，恢复进入前的游戏进度" disabled hidden>恢复原进度</button><button type="button" data-dev-action="expand" aria-expanded="false" title="调整面板高度">展开</button><button type="button" data-dev-action="close" aria-label="关闭测试面板" title="关闭面板后可继续测试 · Esc">关闭</button></div>
+    </header>
+    <div class="dev-tabs" role="tablist" aria-label="测试工具分类">
+      <button type="button" role="tab" id="developerTab0" data-dev-tab="0" aria-controls="developerBody" aria-selected="true">资源</button>
+      <button type="button" role="tab" id="developerTab1" data-dev-tab="1" aria-controls="developerBody" aria-selected="false" tabindex="-1">进度</button>
+      <button type="button" role="tab" id="developerTab2" data-dev-tab="2" aria-controls="developerBody" aria-selected="false" tabindex="-1">事件 / 人物</button>
+      <button type="button" role="tab" id="developerTab3" data-dev-tab="3" aria-controls="developerBody" aria-selected="false" tabindex="-1">养成 / 结局</button>
+      <button type="button" role="tab" id="developerTab4" data-dev-tab="4" aria-controls="developerBody" aria-selected="false" tabindex="-1">记录</button>
+    </div>
+    <div id="developerBody" class="dev-body" data-dev-body role="tabpanel" aria-labelledby="developerTab0" tabindex="0"></div>
+    <footer><span data-dev-notice role="status" aria-live="polite">修改仅影响测试副本 · Esc 关闭</span></footer>
+  </dialog>
+  <audio id="catHissAudio" src="assets/animals/cat-hiss.wav" preload="auto" hidden></audio>
+  <script defer src="config.js?v=20261203-npc-outfits"></script>
+  <script defer src="courses.js?v=20261130-doc-baseline"></script>
+  <script defer src="rng.js?v=20261130-doc-baseline"></script>
+  <script defer src="relationships.js?v=20261203-npc-outfits"></script>
+  <script defer src="npc-cast.js?v=20261204-chen-teacher-polish"></script>
+  <script defer src="npc-support.js?v=20261203-npc-outfits"></script>
+  <script defer src="character-agent.js?v=20261204-chen-teacher-polish"></script>
+  <script defer src="npc-director.js?v=20261204-chen-teacher-polish"></script>
+  <script defer src="npc-game.js?v=20261204-yu-chen"></script>
+  <script defer src="character-scene.js?v=20261204-chen-teacher-polish"></script>
+  <script defer src="state-validation.js?v=20261203-npc-outfits"></script>
+  <script defer src="game.js?v=20261203-npc-outfits"></script>
+  <script defer src="save.js?v=20261130-doc-baseline"></script>
+  <script defer src="audio.js?v=20261130-doc-baseline"></script>
+  <script defer src="sms.js?v=20261130-doc-baseline"></script>
+  <script defer src="animals.js?v=20261202-cat-media"></script>
+  <script defer src="season.js?v=20261130-doc-baseline"></script>
+  <script defer src="vendor/planck.min.js?v=20261130-doc-baseline"></script>
+  <script defer src="basketball.js?v=20261130-doc-baseline"></script>
+  <script defer src="developer-tools.js?v=20261130-doc-baseline"></script>
+  <script defer src="developer-panel.js?v=20261130-doc-baseline"></script>
+  <script defer src="npc-account.js?v=20261201-npc-connection"></script>
+  <script defer src="playthrough.js?v=20261130-doc-baseline"></script>
+  <script defer src="analytics.js?v=20261202-analytics"></script>
+  <script defer src="app.js?v=20261204-chen-teacher-polish"></script>
 </body>
 </html>

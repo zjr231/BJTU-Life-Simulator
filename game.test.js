@@ -4,18 +4,19 @@ const assert = require('node:assert/strict');
 const game = require('./game.js');
 
 function actionableState(id) {
-  const state = game.createGame();
+  const state = game.createGame({ legacyEconomy: true });
   const action = game.ACTIONS[id];
   state.term = 5;
+  // 养成解锁型行动（个人作品、兴趣练习、展演、宿舍合影）需要先持有对应单品。
+  if (action.requiresGrowth) state.growth = { version: 1, purchased: { [action.requiresGrowth]: { term: 5, revision: 1 } } };
   if (action.sickOnly) state.fitness = 24;
   state.preparation = action.minPreparation || 0;
-  if (action.minAverage) state.courses = [{ grade: 80 }];
+  if (action.minAverage || id === 'applyInternship') state.courses = [{ grade: 80 }];
   if (action.kind === 'work') state.chains[action.chain] = { status: 'active', progress: 0, startedTerm: 4, deadline: 6, nextEligibleTerm: 1, reviewAfter: 4 };
   return state;
 }
-function performAction(state, id, options) {
-  return id === 'basketball' ? game.completeBasketball(state, 0, options) : game.executeAction(state, id, options);
-}
+// 这些行动带有成绩、经历、学期或一次性领取门限，由 economy.test.js 单独覆盖。
+const GATED_ECONOMY_ACTIONS = new Set(['scholarship', 'contestPrize', 'researchAssistant', 'creativeIncome', 'jobTrip', 'graduationTrip']);
 test('未知行动不会修改状态，包括对象原型上的名字', () => {
   const state = game.createGame();
   const before = structuredClone(state);
@@ -45,16 +46,22 @@ test('同样的投入与随机条件获得同样的课程回报，不受剩余�
 });
 test('每个行动的资源边界：刚好满足可执行，任一资源不足不扣费', () => {
   for (const id of Object.keys(game.ACTIONS)) {
+    if (GATED_ECONOMY_ACTIONS.has(id)) continue;
     const initial = actionableState(id);
     const action = game.getAction(initial, id);
     const state = { ...initial, time: action.time, energy: action.energy, money: action.money };
-    assert.equal(performAction(state, id).ok, true, id);
+    const options = id === 'applyInternship' ? { positionId: 'qiandu_testdev' } : {};
+    const execute = candidate => id === 'basketball'
+      ? game.completeBasketball(candidate, 25)
+      : game.executeAction(candidate, id, options);
+    const allowed = execute(state);
+    assert.equal(allowed.ok, true, `${id}: ${allowed.reason || ''}`);
     for (const [key, cost] of [['time', action.time], ['energy', action.energy], ['money', action.money]]) {
       if (!cost) continue;
       if (key === 'money' && action.emergencyMoney) continue;
       const insufficient = { ...state, [key]: cost - 1 };
       const before = structuredClone(insufficient);
-      const result = performAction(insufficient, id);
+      const result = execute(insufficient);
       assert.equal(result.ok, false, `${id}: ${key}`);
       assert.strictEqual(result.state, insufficient);
       assert.deepEqual(insufficient, before);
@@ -81,13 +88,46 @@ test('收益上限和已满状态，休息不能增加学期时间', () => {
 });
 test('各行动次数限制阻止刷取，学期切换后清空', () => {
   for (const [id, action] of Object.entries(game.ACTIONS)) {
-    if (!action.limit) continue;
+    if (!action.limit || GATED_ECONOMY_ACTIONS.has(id)) continue;
     const state = { ...actionableState(id), counts: { [id]: action.limit } };
-    assert.equal(performAction(state, id).ok, false);
-    let next = game.continueGame(game.endTerm(state).state).state;
-    while (next.pendingEvent) next = game.submitEventChoice(next, 'later').state;
-    assert.equal(performAction(next, id).ok, true);
+    const execute = candidate => id === 'basketball'
+      ? game.completeBasketball(candidate, 25)
+      : game.executeAction(candidate, id);
+    const limited = execute(state);
+    assert.equal(limited.ok, false, id);
+    assert.match(limited.reason, /已经安排满/, id);
+    const summary = game.endTerm(state);
+    assert.equal(summary.ok, true, summary.reason);
+    const started = game.continueGame(summary.state);
+    assert.equal(started.ok, true, started.reason);
+    let next = started.state;
+    while (next.pendingEvent) {
+      const cleared = game.submitEventChoice(next, 'later');
+      assert.equal(cleared.ok, true, cleared.reason);
+      next = cleared.state;
+    }
+    assert.equal(next.counts[id] || 0, 0, id);
+    const allowed = execute(next);
+    assert.equal(allowed.ok, true, `${id}: ${allowed.reason || ''}`);
   }
+});
+
+test('篮球第二次可结算、第三次被限，重复提交不扣费也不加奖', () => {
+  const initial = actionableState('basketball');
+  const first = game.completeBasketball(initial, 25, { commandId: 'basketball-first' });
+  assert.equal(first.ok, true, first.reason);
+  assert.equal(first.state.counts.basketball, 1);
+  const duplicate = game.completeBasketball(first.state, 25, { commandId: 'basketball-first' });
+  assert.equal(duplicate.ok, false);
+  assert.match(duplicate.reason, /已经提交/);
+  assert.strictEqual(duplicate.state, first.state);
+  const second = game.completeBasketball(first.state, 25, { commandId: 'basketball-second' });
+  assert.equal(second.ok, true, second.reason);
+  assert.equal(second.state.counts.basketball, 2);
+  const third = game.completeBasketball(second.state, 25, { commandId: 'basketball-third' });
+  assert.equal(third.ok, false);
+  assert.match(third.reason, /已经安排满/);
+  assert.strictEqual(third.state, second.state);
 });
 test('结算预览不修改状态，成绩不跨学期累加，资源仅扣一次', () => {
   let state = game.createGame();
@@ -101,7 +141,7 @@ test('结算预览不修改状态，成绩不跨学期累加，资源仅扣一�
   assert.equal(preview.grade, Math.round(40 + state.preparation * 0.6));
   assert.equal(preview.passed, true);
   const settled = game.endTerm(state).state;
-  assert.equal(settled.money, state.money - 300);
+  assert.equal(settled.money, state.money);
   assert.equal(settled.courses.length, 1);
   assert.equal(game.endTerm(settled).ok, false);
   assert.equal(game.executeAction(settled, 'work').ok, false);
@@ -114,13 +154,13 @@ test('结算预览不修改状态，成绩不跨学期累加，资源仅扣一�
   assert.equal(next.social, state.social);
   assert.equal(next.fitness, state.fitness);
   assert.equal(next.mood, state.mood);
-  assert.equal(next.money, settled.money);
+  assert.equal(next.money, settled.money + game.budgetFor(next).grant.allowance - 4800);
   assert.deepEqual(next.courses, settled.courses);
   assert.equal(game.previewSettlement(next).grade, 40);
 });
-test('零时间、零精力、无资金仍可结算：援助刚好补足支出', () => {
+test('旧规则存档零时间、零精力、无资金仍可结算：援助刚好补足支出', () => {
   for (const money of [0, 299, 300, 301]) {
-    const state = { ...game.createGame(), money, time: 0, energy: 0 };
+    const state = { ...game.createGame({ legacyEconomy: true }), money, time: 0, energy: 0 };
     const result = game.endTerm(state);
     assert.equal(result.ok, true);
     assert.equal(result.summary.aid, Math.max(0, 300 - money));
@@ -179,7 +219,7 @@ test('初始五项属性，成绩由记录生成，科研不进入原型', () =>
   assert.equal(state.social, 20);
   assert.equal(state.fitness, 50);
   assert.equal(state.mood, 70);
-  assert.equal(state.money, 1000);
+  assert.equal(state.money, game.familyForSeed(state.rng.seed).termAllowance - 4800);
   assert.equal(state.courses.length, 0);
   assert.equal(state.preparation, 0);
   assert.equal(Object.hasOwn(state, 'research'), false);
@@ -327,7 +367,7 @@ test('春季补测按标记触发：通过清标记留经历，未通过保留�
 });
 
 test('低心情与体测条件同时满足时，依次处理，不遗漏或提前结算', () => {
-  const pending = game.executeAction({ ...game.createGame(), term: 3, mood: 20 }, 'study').state;
+  const pending = game.executeAction({ ...game.createGame({ legacyEconomy: true }), term: 3, mood: 20 }, 'study').state;
   assert.equal(pending.pendingEvent.id, 'roommateCare');
   const second = game.submitEventChoice(pending, 'later').state;
   const secondPending = game.executeAction(second, 'study').state;
@@ -587,13 +627,9 @@ test('NPC 聊天可重放，存档校验接受新字段并拒绝被篡改的计�
   assert.equal(game.validateState(exceeded).ok, false, '时间标记超过学期上限');
 });
 
-test('NPC 身份表与 config 白名单一致，防止跨模块漂移', () => {
-  const npc = require('./npc.js');
+test('旧版路人聊天保留存档使用的 17 种身份与收益配置', () => {
   const identities = game.NPC_CHAT.identities;
-  assert.equal(Object.keys(identities).length, npc.IDENTITIES.length);
-  for (const identity of npc.IDENTITIES) {
-    assert.equal(identities[identity.id], identity.label, identity.id);
-  }
+  assert.equal(Object.keys(identities).length, 17);
   for (const id of game.NPC_CHAT.academicIdentities) assert.ok(Object.hasOwn(identities, id), id);
   for (const quality of [0, 1, 2]) {
     const effect = game.NPC_CHAT.qualityEffects[quality];
