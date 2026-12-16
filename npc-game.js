@@ -92,7 +92,7 @@
       if (state.phase !== 'playing' || h.activeMilitary(state)) return { ok: false, reason: '请先完成当前事件、考试或军训流程' };
       if (cast.life(state, npcId).energy < game.relationshipRules.ACTIVITIES[actionId].effort) return { ok: false, reason: p.name + '有些累，想先休息一下' };
       if (actionId === 'selfStudy' && libraryPractice) return game.libraryStudyAvailability(state);
-      const result = game.availability(state, actionId, investment, undefined, legacyStudyLimit, sickVisitVersion);
+      const result = game.availability(state, actionId, investment, undefined, legacyStudyLimit, sickVisitVersion, options.legacyClassroom);
       if (!result.ok && result.reason === '这项行动的收益已经到头了' && game.relationshipRules.ACTIVITIES[actionId].recovery && cast.life(state, npcId).energy < 100) {
         const preview = game.previewActionInvestment(state, actionId, investment, sickVisitVersion);
         return h.resourceCheck(state, preview?.effect || game.fitnessAdjustedEffect(state, game.getAction(state, actionId, sickVisitVersion), actionId));

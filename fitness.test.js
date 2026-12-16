@@ -147,7 +147,7 @@ test('恢复奖励的期望值：休息/散步 5/7/8，锻炼 9/13，健身房 1
 
 test('投入档位不改变体能消耗，事件结果合并后也只扣一次', () => {
   const state = game.createGame();
-  for (const amount of [5, 15, 30]) assert.equal(game.previewActionInvestment(state, 'study', amount).effect.fitnessCost, 3);
+  for (const amount of [5, 15, 26]) assert.equal(game.previewActionInvestment(state, 'study', amount).effect.fitnessCost, 3);
   for (const amount of [20, 50, 100]) assert.equal(game.previewActionInvestment(state, 'gym', amount).effect.fitnessCost, 3);
   for (const amount of [15, 30]) assert.equal(game.previewActionInvestment(state, 'teamSport', amount).effect.fitnessCost, 3);
   for (const amount of [1, 2, 3]) assert.equal(game.previewActionInvestment(state, 'soloSport', amount).effect.fitnessCost, 1);

@@ -2944,8 +2944,8 @@ test('界面同步展示联动时间，时间不够禁用高投入，少量投�
   ui.start();
   ui.evaluate('state.time = 2; openPlace("think")');
   const original = ui.evaluate('JSON.stringify(state)');
-  ui.click('#actionList', { actionInvestmentPreset: 'study', amount: '30' });
-  assert.match(ui.element('#investment-cost-action-study').textContent, /时间 −3.*精力 −30/);
+  ui.click('#actionList', { actionInvestmentPreset: 'study', amount: '26' });
+  assert.match(ui.element('#investment-cost-action-study').textContent, /时间 −3.*精力 −26/);
   assert.equal(ui.element('#action-choice-study').disabled, true);
   assert.match(ui.element('#investment-reason-action-study').textContent, /时间不够/);
   ui.click('#actionList', { action: 'study', revision: String(ui.evaluate('state.revision')) });

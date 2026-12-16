@@ -253,10 +253,17 @@
     if (effect.minFitness && state.fitness < effect.minFitness) return { ok: false, reason: '体能需要达到 ' + effect.minFitness };
     return { ok: true, reason: '' };
   }
-  function getActionInvestment(state, id) {
+  function getActionInvestment(state, id, legacyClassroom = false) {
     if (!own(ACTION_INVESTMENTS, id)) return null;
     const original = !state.economy && ['work', 'internshipWork'].includes(id) ? LEGACY_INVESTMENTS.actions[id] : ACTION_INVESTMENTS[id];
     const profile = { ...original, rewards: { ...original.rewards }, tiers: original.tiers.map(tier => ({ ...tier })) };
+    // 旧课堂命令以 30 记录高档投入。只在重放和校验旧记录时恢复原档位。
+    if (id === 'study' && legacyClassroom) {
+      const deep = profile.tiers.find(tier => tier.id === 'deep');
+      profile.max = deep.amount = 30;
+      delete deep.curveAmount;
+      delete deep.rewardMultiplier;
+    }
     if (!state.economy) delete profile.fixedIncome;
     // 岗位化实习内容：三档按钮名与日薪按岗位显示（三期）；无岗位的旧链保持通用文案与默认日薪。
     const position = id === 'internshipWork' && own(POSITIONS, state.chains?.internship?.positionId || '') ? POSITIONS[state.chains.internship.positionId] : null;
@@ -276,8 +283,8 @@
     }
     return profile;
   }
-  function previewActionInvestment(state, id, requestedAmount, sickVisitVersion = 1) {
-    const profile = getActionInvestment(state, id);
+  function previewActionInvestment(state, id, requestedAmount, sickVisitVersion = 1, legacyClassroom = false) {
+    const profile = getActionInvestment(state, id, legacyClassroom);
     if (!profile) return null;
     const amount = requestedAmount === undefined ? profile.default : requestedAmount;
     const check = investmentCheck(profile, amount);
@@ -384,7 +391,7 @@
     return commit(state, { ...state, money: state.money - node.price, growth }, { operation: 'purchaseGrowth', id },
       { action: 'purchaseGrowth', title: '添置' + node.title, changes }, command.commandId);
   }
-  function availability(state, id, requestedAmount, positionId, legacyStudyLimit = false, sickVisitVersion = 1) {
+  function availability(state, id, requestedAmount, positionId, legacyStudyLimit = false, sickVisitVersion = 1, legacyClassroom = false) {
     if (!own(ACTIONS, id)) return { ok: false, reason: '未知行动' };
     if (activeMilitary(state)) return { ok: false, reason: '请先完成军训汇演，再安排其他行动' };
     if (state.phase === 'eventPending') return { ok: false, reason: '请先处理当前事件' };
@@ -398,7 +405,7 @@
     if (baseAction.sickOnly && !isSick(state)) return { ok: false, reason: '现在身体没有不适，不需要就诊' };
     const profile = getActionInvestment(state, id);
     if (!profile && requestedAmount !== undefined) return { ok: false, reason: '这个行动不需要设置投入' };
-    const preview = profile && previewActionInvestment(state, id, requestedAmount, sickVisitVersion);
+    const preview = profile && previewActionInvestment(state, id, requestedAmount, sickVisitVersion, legacyClassroom);
     if (preview && !preview.ok) return preview;
     const action = preview ? preview.effect : fitnessAdjustedEffect(state, baseAction, id);
     if (action.minTerm && state.term < action.minTerm) return { ok: false, reason: '第 ' + action.minTerm + ' 学期开始开放' };
@@ -445,14 +452,14 @@
   function extraBonuses(state, changes, extra) {
     return Object.fromEntries(Object.entries(extra.bonuses).map(([key, amount]) => [key, npcSupport.round(Math.max(0, Math.min(amount, 100 - state[key] - changes[key])))]));
   }
-  function actionExtraAvailability(state, id, investment, extraId, sickVisitVersion = 1) {
-    const baseCheck = availability(state, id, investment, undefined, false, sickVisitVersion);
+  function actionExtraAvailability(state, id, investment, extraId, sickVisitVersion = 1, legacyClassroom = false) {
+    const baseCheck = availability(state, id, investment, undefined, false, sickVisitVersion, legacyClassroom);
     if (!baseCheck.ok) return baseCheck;
     const extra = getActionExtra(id);
     if (!extra || extraId !== extra.id) return { ok: false, reason: '这个行动没有这项可选消费' };
     const used = state.history.filter(entry => entry.term === state.term && entry.extra?.id === extra.id && entry.extra.price > 0).length;
     if (used >= extra.limit) return { ok: false, reason: extra.title + '本学期已购买 ' + extra.limit + ' 次' };
-    const effect = previewActionInvestment(state, id, investment, sickVisitVersion)?.effect || fitnessAdjustedEffect(state, getAction(state, id, sickVisitVersion), id);
+    const effect = previewActionInvestment(state, id, investment, sickVisitVersion, legacyClassroom)?.effect || fitnessAdjustedEffect(state, getAction(state, id, sickVisitVersion), id);
     const check = resourceCheck(state, { ...effect, money: (effect.money || 0) + extra.price });
     if (!check.ok) return check;
     const bonuses = extraBonuses(state, previewChanges(state, effect), extra);
@@ -596,35 +603,38 @@
     const characterVersion = options.characterVersion || 0;
     const supportVersion = options.npcSupportVersion ?? 0;
     const sickVisitVersion = options.sickVisitVersion ?? 1;
-    const npcOptions = { place: options.invitePlace, legacyStudyLimit: options.legacyStudyLimit, sickVisitVersion };
+    const legacyClassroom = id === 'study' && options.legacyClassroom === true;
+    const npcOptions = { place: options.invitePlace, legacyStudyLimit: options.legacyStudyLimit, sickVisitVersion, legacyClassroom };
     if (id === 'sickVisit' && ![0, 1].includes(sickVisitVersion)) return { ok: false, reason: '开药规则版本无效', state };
     if (![0, 1].includes(supportVersion)) return { ok: false, reason: '人物辅助规则版本无效', state };
     if (![0, 2].includes(characterVersion)) return { ok: false, reason: '人物同行规则版本无效', state };
-    const check = multi && options.companionId ? api.npcAvailability(state, options.companionId, id, options.investment, npcOptions) : options.companionId === 'zhouNing' && characterVersion === 2 ? companionAvailability(state, id, options.investment, options.legacyStudyLimit, sickVisitVersion) : availability(state, id, options.investment, options.positionId, options.legacyStudyLimit, sickVisitVersion);
+    const check = multi && options.companionId ? api.npcAvailability(state, options.companionId, id, options.investment, npcOptions)
+      : options.companionId === 'zhouNing' && characterVersion === 2 ? companionAvailability(state, id, options.investment, options.legacyStudyLimit, sickVisitVersion, legacyClassroom)
+      : availability(state, id, options.investment, options.positionId, options.legacyStudyLimit, sickVisitVersion, legacyClassroom);
     if (!check.ok) return { ...check, state };
     const relationshipVersion = options.relationshipVersion ?? (multi || options.companionId ? 1 : 0);
     if (![0, 1].includes(relationshipVersion)) return { ok: false, reason: '人物关系规则版本无效', state };
     const companion = options.companionId;
     if (companion !== undefined) {
       if (multi ? !npcCast.get(state, companion) || characterVersion !== 2 || supportVersion !== 1 : companion !== 'zhouNing' || relationshipVersion !== 1 || (characterVersion !== 2 && id !== 'selfStudy')) return { ok: false, reason: '这个同行安排不可用', state };
-      const together = multi ? api.npcAvailability(state, companion, id, options.investment, npcOptions) : characterVersion === 2 ? companionAvailability(state, id, options.investment, options.legacyStudyLimit, sickVisitVersion) : zhouNingAvailability(state, 'study', options.investment, 0, options.legacyStudyLimit);
+      const together = multi ? api.npcAvailability(state, companion, id, options.investment, npcOptions) : characterVersion === 2 ? companionAvailability(state, id, options.investment, options.legacyStudyLimit, sickVisitVersion, legacyClassroom) : zhouNingAvailability(state, 'study', options.investment, 0, options.legacyStudyLimit);
       if (!together.ok) return { ...together, state };
     }
     if (getAction(state, id).minigame) return { ok: false, reason: '这项行动需要先完成小游戏', state };
     if (id === 'applyInternship' && !own(POSITIONS, options.positionId || '')) return { ok: false, reason: '请先在岗位库中选择一个岗位', state };
     let extra;
     if (options.extra !== undefined) {
-      const extraCheck = actionExtraAvailability(state, id, options.investment, options.extra, sickVisitVersion);
+      const extraCheck = actionExtraAvailability(state, id, options.investment, options.extra, sickVisitVersion, legacyClassroom);
       if (!extraCheck.ok) return { ...extraCheck, state };
       extra = extraCheck.extra;
     }
-    const profile = getActionInvestment(state, id);
+    const profile = getActionInvestment(state, id, legacyClassroom);
     let action = getAction(state, id, sickVisitVersion);
     let rng = state.rng;
     let investment;
     let support;
     if (profile) {
-      const preview = previewActionInvestment(state, id, options.investment, sickVisitVersion);
+      const preview = previewActionInvestment(state, id, options.investment, sickVisitVersion, legacyClassroom);
       const curve = investmentCurve(profile, preview.amount);
       const drawn = random.draw(state.rng);
       rng = drawn.rng;
@@ -876,7 +886,8 @@
       ? { ok: true } : { ok: false, reason: '请选择一个完整的投入档位' };
   }
   function investmentCurve(profile, amount) {
-    const q = amount / (amount + profile.h);
+    const input = profile.tiers.find(tier => tier.amount === amount).curveAmount ?? amount;
+    const q = input / (input + profile.h);
     const a = 1 + 2 * q;
     const mean = a / (a + 1);
     return { q, mean, factor: probability => (1 - profile.s) * mean + profile.s * probability ** (1 / a) };
@@ -886,9 +897,11 @@
   }
   function investmentEffect(choice, profile, amount, factor, q) {
     const effect = { ...choice, [profile.resource]: amount };
-    effect.time = profile.tiers.find(tier => tier.amount === amount).time;
-    for (const [key, ceiling] of Object.entries(profile.rewards)) effect[key] = Math.round(ceiling * q * factor);
-    if (profile.fixedIncome) effect.income = profile.tiers.find(tier => tier.amount === amount).income;
+    const tier = profile.tiers.find(item => item.amount === amount);
+    effect.time = tier.time;
+    const scaled = q * (tier.rewardMultiplier ?? 1);
+    for (const [key, ceiling] of Object.entries(profile.rewards)) effect[key] = Math.round(ceiling * scaled * factor);
+    if (profile.fixedIncome) effect.income = tier.income;
     return effect;
   }
   // Read-only preview: slider movement and reopening a saved event never draw RNG.
@@ -1227,10 +1240,15 @@
     if (state.phase !== 'playing') return { ok: false, reason: '现在不能开始考试', state };
     if (state.pendingEvent) return { ok: false, reason: '请先处理当前事件', state };
     if (!selectedCoursesOf(state).length) return { ok: false, reason: '请先完成本学期选课', state };
+    const practice = options.practiceVersion === 0 ? [] : state.history
+      .filter(entry => entry.term === state.term && entry.command.operation === 'submitLibraryStudy')
+      .flatMap(entry => entry.libraryStudy.questions);
+    const ids = selectedCoursesOf(state);
     let exam;
-    try { exam = generateExam(selectedCoursesOf(state), state.rng.seed + ':exam:' + state.term + ':' + selectedCoursesOf(state).join(','), random); }
+    try { exam = generateExam(ids, state.rng.seed + ':exam:' + state.term + ':' + ids.join(','), random, practice); }
     catch (error) { return { ok: false, reason: error.message, state }; }
-    return commit(state, { ...state, phase: 'examPending', exam }, { operation: 'beginExam' }, { action: 'beginExam', title: '开始期末考试' }, command.commandId);
+    const examCommand = { operation: 'beginExam', ...(practice.length ? { practiceVersion: 1 } : {}) };
+    return commit(state, { ...state, phase: 'examPending', exam }, examCommand, { action: 'beginExam', title: '开始期末考试' }, command.commandId);
   }
   function updateExamAnswers(state, answers, options = {}) {
     const command = commandCheck(state, options, 'updateExamAnswers');
@@ -1662,7 +1680,7 @@
   }
 
   function getRelationships(state) { return relationships.read(state); }
-  function companionAvailability(state, actionId, investment, legacyStudyLimit = false, sickVisitVersion = 1) {
+  function companionAvailability(state, actionId, investment, legacyStudyLimit = false, sickVisitVersion = 1, legacyClassroom = false) {
     if (!state || state.phase !== 'playing') return { ok: false, reason: '请先完成当前事件、考试或学期流程' };
     if (activeMilitary(state)) return { ok: false, reason: '请先完成军训汇演' };
     if (!relationships.ACTIVITIES[actionId]) return { ok: false, reason: '这个活动暂时不能安排同行' };
@@ -1671,7 +1689,7 @@
     if (relation.interactions >= 4 && actionId !== 'treatment') return { ok: false, reason: '这学期的四次同行已经安排完，仍可以坐下来聊聊天' };
     const current = relationships.life(state);
     if (current.energy < relationships.ACTIVITIES[actionId].effort) return { ok: false, reason: '周宁有点累，想先散步或休息一会儿' };
-    const check = availability(state, actionId, investment, undefined, legacyStudyLimit, sickVisitVersion);
+    const check = availability(state, actionId, investment, undefined, legacyStudyLimit, sickVisitVersion, legacyClassroom);
     if (!check.ok && check.reason === '这项行动的收益已经到头了' && relationships.ACTIVITIES[actionId].recovery && current.energy < 100) {
       const profile = getActionInvestment(state, actionId);
       const preview = profile && previewActionInvestment(state, actionId, investment, sickVisitVersion);
@@ -1818,6 +1836,8 @@
       args.legacyStudyLimit = !state.history.some(entry => entry.term === state.term && entry.command.operation === 'submitLibraryStudy');
       // Older visit commands preserve their original fitness cost when replayed.
       args.sickVisitVersion = command.sickVisitVersion ?? 0;
+      args.legacyClassroom = command.investment === 30;
+      args.practiceVersion = command.practiceVersion ?? 0;
       const handlers = { executeAction: () => executeAction(state, command.id, args), purchaseGrowth: () => purchaseGrowth(state, command.id, args), completeBasketball: () => completeBasketball(state, command.hits, args), submitEventChoice: () => submitEventChoice(state, command.id, args), selectCourses: () => selectCourses(state, command.id, args), chooseBudget: () => chooseBudget(state, command.id, args), beginExam: () => beginExam(state, args), updateExamAnswers: () => updateExamAnswers(state, command.id, args), submitExam: () => submitExam(state, command.id, args), cheatExam: () => cheatExam(state, args), endTerm: () => endTerm(state, args), continueGame: () => continueGame(state, args), chooseEnding: () => chooseEnding(state, command.id, args), chatWithNpc: () => chatWithNpc(state, { identityId: command.identityId, quality: command.quality }, args), setTargetPosition: () => setTargetPosition(state, command.id, args), settleInternship: () => settleInternship(state, args) };
       handlers.beginNpcConversation = () => api.beginNpcConversation(state, command.data, args);
       handlers.endNpcConversation = () => api.endNpcConversation(state, command.data, args);

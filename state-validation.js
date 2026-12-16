@@ -17,7 +17,8 @@
         // A successful transfer changes the current bonus, but earlier allocations
         // still use the original college's discount and must remain readable.
         const original = game.createGame({ seed: state.rng.seed }).background;
-        profiles = [state.background, original].map(background => game.getActionInvestment({ ...state, background }, entry.action) || game.LEGACY_INVESTMENTS.actions[entry.action]);
+        const legacyClassroom = entry.action === 'study' && entry.command.investment === 30;
+        profiles = [state.background, original].map(background => game.getActionInvestment({ ...state, background }, entry.action, legacyClassroom) || game.LEGACY_INVESTMENTS.actions[entry.action]);
       } else profiles = [EVENT_INVESTMENTS[entry.event + ':' + entry.choice], game.LEGACY_INVESTMENTS.events[entry.event + ':' + entry.choice]].filter(Boolean);
       const value = entry.investment;
       return profiles.some(profile => profile && object(value) && integer(value.amount, profile.min, profile.max) && value.resource === profile.resource
@@ -167,6 +168,8 @@
       for (const [index, entry] of state.history.entries()) {
         if (!object(entry) || entry.revision !== index + 1 || typeof entry.commandId !== 'string' || !entry.commandId.length || entry.commandId.length > 128 || entry.commandId !== state.processedCommands[index] || !integer(entry.term, 1, state.term) || !object(entry.command)) return fail('操作历史');
         const command = entry.command;
+        if (command.practiceVersion !== undefined && (command.operation !== 'beginExam' || command.practiceVersion !== 1 ||
+          !backgroundReplay.ok || backgroundReplay.state.history[index]?.command.practiceVersion !== 1)) return fail('自习关联试卷版本');
         if (!['executeAction', 'purchaseGrowth', 'chooseBudget', 'setTargetPosition', 'settleInternship', 'completeBasketball', 'meetZhouNingAtLibrary', 'submitLibraryStudy', 'finishLibraryStudy', 'submitEventChoice', 'selectCourses', 'beginExam', 'updateExamAnswers', 'submitExam', 'cheatExam', 'endTerm', 'continueGame', 'chooseEnding', 'chatWithNpc', 'interactWithAnimal', 'interactWithZhouNing', 'recordZhouNingDialogue', 'resolveZhouNingProposal', 'beginNpcConversation', 'endNpcConversation', 'recordNpcDialogue', 'resolveNpcProposal', 'confessNpc', 'runNpcStory', 'attachNpcToEvent'].includes(command.operation)) return fail('历史操作类型');
         if (['meetZhouNingAtLibrary', 'submitLibraryStudy', 'finishLibraryStudy'].includes(command.operation)
           && (!backgroundReplay.ok || !same(entry, { ...backgroundReplay.state.history[index], commandId: entry.commandId }))) return fail('图书馆自习记录');

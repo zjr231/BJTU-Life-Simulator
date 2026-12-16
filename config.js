@@ -299,7 +299,7 @@
   };
   const ACTION_INVESTMENTS = {
     study: {
-      resource: 'energy', min: 5, max: 30, default: 15, h: 15, s: 0.65, rewards: { preparation: 60 }, label: '课堂投入',
+      resource: 'energy', min: 5, max: 26, default: 15, h: 15, s: 0.65, rewards: { preparation: 60 }, label: '课堂投入',
       description: '决定这次上课留多少精力给听讲、随堂练习和课后梳理。',
       plans: ['你先跟上课堂的主线，只记下最关键的几个步骤。', '你认真听完讲解，把例题和随堂练习重新过了一遍。', '你提前翻过教材，课上逐步推演，课后又追着老师问了几个问题。'],
       outcomes: { setback: '这一章的前置知识没接上，听着明白，合上笔记却又卡住。投入了精力，消化的内容比想象中少。', limited: '几个基本概念记住了，复杂题型还没来得及展开。你在页边留了记号，等以后再补。', steady: '例题中的关键转折终于理顺，你把容易混淆的地方重新写进笔记。', good: '老师换了个讲法，正好接上你一直没想通的一环。几道相关题也顺着做通了。', surprise: '老师随口举的生活例子，恰好让你抓住了整个章节的主线。有限的投入碰上了适合自己的理解方式。' }
@@ -813,7 +813,11 @@
   // Each option is a complete allocation. No continuous amount or rounded time.
   const tier = (id, label, amount, time) => ({ id, label, amount, time });
   const ACTION_TIERS = {
-    study: [tier('light', '跟进课堂要点', 5, 1), tier('steady', '认真听讲练习', 15, 2), tier('deep', '集中梳理难点', 30, 3)],
+    study: [
+      tier('light', '跟进课堂要点', 5, 1),
+      tier('steady', '认真听讲练习', 15, 2),
+      { ...tier('deep', '集中梳理难点', 26, 3), curveAmount: 30, rewardMultiplier: 1.1 }
+    ],
     tutoring: [tier('light', '针对一道难题', 40, 1), tier('steady', '辅导一节内容', 100, 2), tier('deep', '系统梳理章节', 240, 3)],
     selfStudy: [tier('light', '简单温习', 6, 1), tier('steady', '按计划自习', 12, 2), tier('deep', '集中攻克难点', 20, 3)],
     furtherStudy: [tier('steady', '按计划准备', 8, 1), tier('deep', '系统练习整理', 20, 2)],

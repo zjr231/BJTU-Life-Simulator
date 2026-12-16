@@ -2051,7 +2051,7 @@ function showLibraryStudyQuestions(plan, options = {}) {
     + question.options.map((option, i) => '<label class="exam-option"><input type="radio" name="study' + index + '" value="' + i + '" required><span>'
       + String.fromCharCode(65 + i) + '：</span><span class="study-option-copy">' + mathText(option) + '</span></label>').join('')
     + '</div></fieldset>').join('');
-  showDialog('libraryStudy', '图书馆自习', '<p>' + h(costs(game.LIBRARY_STUDY)) + '。提交三道题后结算。</p>'
+  showDialog('libraryStudy', '图书馆自习', '<p>' + h(costs(game.LIBRARY_STUDY)) + '。提交三道题后结算。期末会优先选用本学期练过的同类题，具体题目取决于题库。</p>'
     + '<form id="libraryStudyForm">' + questions + '</form>', [
       { id: 'libraryStudyCancel', text: '暂不自习', secondary: true },
       { form: 'libraryStudyForm', text: '提交答案' }

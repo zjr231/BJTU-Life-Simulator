@@ -1082,6 +1082,10 @@
     'signals:0': 'communication-1', 'signals:1': 'communication-2', 'signals:2': 'communication-3',
     'ml:1': 'ai-2', 'ml:2': 'ai-3'
   };
+  function methodOf(item) {
+    const id = item.templateId || item.id;
+    return PRACTICE_METHODS[id] || id;
+  }
   function generateLibraryStudy(courseIds, next, previousMethods) {
     const used = new Set(previousMethods);
     return courseIds.map(id => {
@@ -1090,7 +1094,6 @@
       const generators = (TOPICS[course.topic] || []).map((generator, index) => ({ id: course.topic + ':' + index, generator }));
       const relevant = PRACTICE_TOPIC_QUESTIONS[course.topic] || [];
       const preferred = generators.length ? [...generators, ...bank.filter(item => relevant.includes(item.id))] : bank;
-      const methodOf = item => PRACTICE_METHODS[item.id] || item.id;
       const fresh = pool => pool.filter(item => !used.has(methodOf(item)));
       const available = [fresh(preferred), fresh(bank), preferred].find(pool => pool.length);
       const item = choose(next, available);
@@ -1121,7 +1124,65 @@
     used.add(picked.id);
     return { ...fromBank(picked, next), id: picked.id, subject: course.subject, courseId: course.id, courseName: course.name, points: 20 };
   }
-  function generateExam(courseIds, seed, randomApi) {
+  // 优先关联只补缺口。自然命中的题保留，各课程题数和学期随机数位置保持不变。
+  function preferPracticedMethods(questions, practice, seed, randomApi) {
+    if (!practice.length) return;
+    const target = Math.min(2, Math.floor(practice.length / 3));
+    const familiar = question => practice.some(item => item.courseId === question.courseId && item.methodId === methodOf(question));
+    let remaining = target - questions.filter(familiar).length;
+    if (remaining <= 0) return;
+    let rng = randomApi.create(seed + ':guarantee-1');
+    const next = () => {
+      const draw = randomApi.draw(rng);
+      rng = draw.rng;
+      return draw.number;
+    };
+    const candidates = [];
+    for (const item of practice) {
+      const course = courseById(item.courseId);
+      const add = (question, rank) => {
+        if (!questions.some(q => q.courseId === course.id && !familiar(q))) return;
+        if (practice.some(p => p.courseId === course.id && p.prompt === question.prompt)) return;
+        candidates.push({
+          question: { subject: course.subject, courseId: course.id, courseName: course.name, points: 20, ...question },
+          priority: rank + next()
+        });
+      };
+      const generators = TOPICS[course.topic] || [];
+      for (const [index, generate] of generators.entries()) {
+        const templateId = course.topic + ':' + index;
+        if (methodOf({ templateId }) !== item.methodId) continue;
+        for (let attempt = 0; attempt < 15; attempt++) {
+          const raw = generate(next, course);
+          if (practice.some(p => p.prompt === raw.prompt) || questions.some(q => q.prompt === raw.prompt)) continue;
+          add({ ...makeChoice(raw.prompt, raw.correct, raw.distractors, next), templateId, id: 'linked-' + course.id + '-' + templateId }, 0);
+          break;
+        }
+      }
+      for (const bank of QUESTIONS[course.subject]) {
+        if (methodOf(bank) !== item.methodId) continue;
+        const examItem = EXAM_QUESTIONS[course.subject].some(q => q.id === bank.id);
+        // 与平衡测试使用同一套洗牌顺序，重复题干由 add 排除。
+        let question = fromBank(bank, next);
+        for (let i = 0; i < 10 && question.prompt === item.prompt && question.answer === item.answer; i++) {
+          question = fromBank(bank, next);
+        }
+        add({ ...question, id: bank.id }, examItem ? 1 : 2);
+      }
+    }
+    candidates.sort((a, b) => a.priority - b.priority);
+    for (const { question } of candidates) {
+      if (!remaining) break;
+      if (questions.some(q => q.id === question.id || q.prompt === question.prompt ||
+          (question.templateId && q.templateId === question.templateId) ||
+          (q.courseId === question.courseId && methodOf(q) === methodOf(question)))) continue;
+      const slots = questions.map((q, i) => ({ q, i })).filter(({ q }) => q.courseId === question.courseId && !familiar(q));
+      if (!slots.length) continue;
+      questions[choose(next, slots).i] = question;
+      remaining--;
+    }
+  }
+  function generateExam(courseIds, seed, randomApi, practice = []) {
     const courses = courseIds.map(courseById).filter(Boolean);
     if (courses.length !== courseIds.length || !courses.length) throw new Error('试卷课程无效');
     let rng = randomApi.create(String(seed));
@@ -1159,6 +1220,7 @@
       [questions[index], questions[swap]] = [questions[swap], questions[index]];
     }
     if (questions.length !== 5) throw new Error('题库不足，无法生成 5 道题');
+    preferPracticedMethods(questions, practice, seed, randomApi);
     return { generator: 'v2', questions, answers: [], score: null, submitted: false };
   }
   function ratingFor(grade) {

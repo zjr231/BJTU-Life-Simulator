@@ -35,11 +35,13 @@ test('19 项日常行动支持三类资源投入，实际成本、随机回报�
       assert.deepEqual(state, original);
       const result = game.executeAction(state, id, { investment: amount });
       assert.equal(result.ok, true, id + ': ' + result.reason);
-      const q = amount / (amount + profile.h), a = 1 + 2 * q;
+      const deepStudy = id === 'study' && amount === 26;
+      const input = deepStudy ? 30 : amount;
+      const q = input / (input + profile.h), a = 1 + 2 * q;
       const factor = (1 - profile.s) * a / (a + 1) + profile.s * random.draw(state.rng).number ** (1 / a);
       const effect = { ...game.getAction(state, id), [profile.resource]: amount };
       effect.time = profile.tiers.find(tier => tier.amount === amount).time;
-      for (const [key, ceiling] of Object.entries(profile.rewards)) effect[key] = Math.round(ceiling * q * factor);
+      for (const [key, ceiling] of Object.entries(profile.rewards)) effect[key] = Math.round(ceiling * (deepStudy ? q * 1.1 : q) * factor);
       if (profile.fixedIncome) effect.income = profile.tiers.find(tier => tier.amount === amount).income;
       assert.deepEqual(result.changes, game.previewChanges(state, effect), id);
       assert.equal(result.entry.command.investment, amount);
@@ -84,7 +86,7 @@ test('背景加成作用于自习成本与项目、社团回报参数，不被�
 
 test('日常结果与消耗可保存并精确重放，休息不能恢复时间，封顶仅记录实际变化', () => {
   let state = game.createGame({ nickname: '日常重放', seed: 'routine-replay' });
-  state = game.executeAction(state, 'study', { investment: 30 }).state;
+  state = game.executeAction(state, 'study', { investment: 26 }).state;
   state = roundtrip(state);
   while (state.pendingEvent) state = game.submitEventChoice(state, 'later').state;
   state = game.executeAction(state, 'rest', { investment: 2 }).state;
@@ -108,7 +110,7 @@ test('课程投入可以出现轻投入意外理解和充分投入仍卡住，�
   const outcomes = new Set();
   for (let seed = 0; seed < 500; seed++) {
     const state = game.createGame({ seed: 'study-story-' + seed });
-    for (const amount of [5, 30]) {
+    for (const amount of [5, 26]) {
       const result = game.executeAction(state, 'study', { investment: amount });
       outcomes.add(result.entry.investment.level + ':' + result.entry.investment.outcome);
       assert.match(result.entry.investment.description, /课堂|老师|例题|章节|教材|笔记|讲解/);
