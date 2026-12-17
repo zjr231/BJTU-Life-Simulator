@@ -59,7 +59,7 @@ test('自习背景优惠降低档位精力成本，档位时间保持不变', ()
 
 test('天佑会堂观演固定成本与固定回报，没有可调档位且不抽取收益随机数', () => {
   for (let seed = 0; seed < 20; seed++) {
-    const state = { ...game.createGame({ seed }), eventFlags: { 'randomCampusRoll:1': true } };
+    const state = { ...game.createGame({ seed }), money: 40, eventFlags: { 'randomCampusRoll:1': true } };
     assert.equal(game.getActionInvestment(state, 'show'), null);
     const result = game.executeAction(state, 'show');
     assert.equal(result.ok, true);

@@ -865,7 +865,7 @@ test('林夏留出往事位置时仍保留摘要、正式拒绝和最近两轮�
 test('提示词对照场景通过真实中转的请求组装与意图解析', async () => {
   for (const scenario of scenarios) {
     const { npcId, kind, inputs, intents, context } = scenario;
-    let state = game.createGame({ seed: 'npc-prompt-evaluation' });
+    let state = game.createGame({ seed: 'npc-prompt-evaluation-2' });
     if (kind !== 'meet') state = cast.meet(state, npcId);
     // 这个用例校验请求组装与意图解析，不校验邀请门槛，候选按历史全量提供。
     const available = game.npcCandidates(state, npcId, true);
@@ -1107,7 +1107,7 @@ test('人物反思每学期最多一次，成功写档并校验结构', () => {
 });
 
 test('长期记忆作为存档侧车通过完整状态校验', () => {
-  let state = game.chooseBudget(game.createGame({ seed: 'agent-memory-validation' }), game.DEFAULT_BUDGET).state;
+  let state = game.chooseBudget(game.createGame({ seed: 'agent-memory-validation-16' }), game.DEFAULT_BUDGET).state;
   state = { ...state, npcAgentMemory: { version: 1, byNpc: { linXia: {
     core: { text: '我想准备好展示，也愿意向信任的人求助。', term: 1, revision: state.revision, trigger: 'term-end' },
     memories: [{ id: 'r:1:linXia:0', revision: state.revision, term: 1, kind: 'promise', text: '玩家答应陪我练习展示', importance: 5, tags: ['约定', '展示'] }],

@@ -25,7 +25,13 @@ test('八个学期场景有对应预算、三门课程和连续达标的前置�
     assert.ok(scene.state.courses.every((c,i) => c.term === i+1 && c.passed));
     const exam = dev.exam(scene.state); assert.equal(exam.state.phase,'examPending');
     const summary = dev.exam(exam.state,true); assert.equal(summary.state.phase,'summary'); assert.equal(summary.state.courses.length,term);
-    assert.equal(game.continueGame(summary.state).state.phase,term === 8 ? 'endingChoice' : 'playing');
+    const next = game.continueGame(summary.state).state;
+    if (term < 8 && summary.state.mood < game.RULES.lowMood) {
+      assert.equal(next.phase, 'eventPending');
+      assert.equal(next.pendingEvent.id, 'roommateCare');
+    } else {
+      assert.equal(next.phase, term === 8 ? 'endingChoice' : 'playing');
+    }
   }
   assert.equal(dev.semester(source,9).ok,false); assert.deepEqual(source,snapshot);
 });

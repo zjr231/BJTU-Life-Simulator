@@ -120,6 +120,7 @@ function buildReport({ saves = [], feedback = [] } = {}) {
       seed: state.rng?.seed || '',
       commands,
       legacyEconomy: !state.economy || state.economy.startTerm > 1,
+      economy: state.economy,
       economyStartTerm: state.economy?.startTerm ?? 9,
       relationshipsInitialized: state.relationships !== undefined
     };

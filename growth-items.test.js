@@ -13,7 +13,7 @@ function seedFor(familyId) {
     if (game.familyForSeed(seed).id === familyId) return seed;
   }
 }
-function ready(familyId = 'ordinary') {
+function ready(familyId = 'comfortable') {
   return game.chooseBudget(game.createGame({ nickname: '单品测试', seed: seedFor(familyId) }), game.DEFAULT_BUDGET).state;
 }
 function resolve(state) {
@@ -223,6 +223,7 @@ test('通勤公交卡：第3学期解锁，实习工作心情加2每学期四次
 
 test('九品全购路线可存读档并精确重放，growth 版本保持 1', () => {
   let state = ready('affluent');
+  state = nextTerm(state); // 攒足九品路线前六件的购置费。
   state = buy(buy(buy(buy(buy(buy(state, 'bedding'), 'hobbyCorner'), 'runningShoes'), 'fruitBasket'), 'fitnessMeal'), 'bicycle');
   for (let i = 0; i < 3; i++) state = act(state, 'rest');
   state = buy(state, 'routine');

@@ -19,10 +19,10 @@
   };
   // initialMoney/livingCost are retained only for the current term of legacy saves.
   const FAMILIES = [
-    { id: 'tight', label: '预算较紧', termAllowance: 5200, weight: 20, description: '家里的收支安排得比较紧凑。父母提前为你留好了这一学期的生活费，日常吃住能够安心，额外花销需要多做些计划。临行前，家里人叮嘱你照顾好身体，有困难记得说。' },
-    { id: 'ordinary', label: '普通家庭', termAllowance: 6000, weight: 60, description: '你来自一个收入稳定的普通家庭。父母会提前给足这一学期的生活费，希望你安心学习，也能交朋友、参加喜欢的活动。日常之外还有一些余量，较大的花销需要自己攒一攒，或与家里商量。' },
-    { id: 'comfortable', label: '相对宽裕', termAllowance: 8000, weight: 17, description: '家里的经济条件比较宽裕。父母支持你在完成学业之余多尝试，给你的学期生活费也留出了探索兴趣的余地。如何安排这些钱，家里希望你学着自己作决定。' },
-    { id: 'affluent', label: '比较优渥', termAllowance: 10000, weight: 3, description: '家里在经济上能给你充足的支持，基本生活之外，也为你的校园体验留出了较多预算。父母愿意支持你的兴趣和计划，而大学里的选择、经历和成长仍需要你亲自完成。' }
+    { id: 'tight', label: '预算较紧', termAllowance: 4000, weight: 20, description: '家里的收支安排得比较紧凑。父母提前为你留好了这一学期的生活费，日常吃住能够安心，额外花销需要多做些计划。临行前，家里人叮嘱你照顾好身体，有困难记得说。' },
+    { id: 'ordinary', label: '普通家庭', termAllowance: 4800, weight: 60, description: '你来自一个收入稳定的普通家庭。父母会提前给足这一学期的生活费，希望你安心学习，也能交朋友、参加喜欢的活动。日常之外还有一些余量，较大的花销需要自己攒一攒，或与家里商量。' },
+    { id: 'comfortable', label: '相对宽裕', termAllowance: 5600, weight: 17, description: '家里的经济条件比较宽裕。父母支持你在完成学业之余多尝试，给你的学期生活费也留出了探索兴趣的余地。如何安排这些钱，家里希望你学着自己作决定。' },
+    { id: 'affluent', label: '比较优渥', termAllowance: 6400, weight: 3, description: '家里在经济上能给你充足的支持，基本生活之外，也为你的校园体验留出了较多预算。父母愿意支持你的兴趣和计划，而大学里的选择、经历和成长仍需要你亲自完成。' }
   ];
   // Optional purchases belong to a few actions, not the general event system.
   const ACTION_EXTRAS = {

@@ -11,7 +11,7 @@ function familiarity(state, npcId = 'linXia') { return cast.get(state, npcId).fa
 
 function conversation(familiarity = 30, place = 'track', shared = true) {
   let state = cast.meet(game.createGame({ seed: 'invite-' + familiarity + '-' + place }), 'linXia');
-  state = cast.set(state, 'linXia', { ...cast.get(state, 'linXia'), familiarity });
+  state = cast.set({ ...state, money: 300 }, 'linXia', { ...cast.get(state, 'linXia'), familiarity });
   if (shared) state = cast.setUsage(state, 'linXia', { ...cast.usage(state, 'linXia'), interactions: 1 });
   const begun = game.beginNpcConversation(state, { npcId: 'linXia', place }, { npcCastVersion: 2 });
   assert.ok(begun.ok, begun.reason);
@@ -196,7 +196,7 @@ test('球场邀请走真实投篮结算，结束后仍保留这一轮见面', ()
 
 function npcConversation(npcId, familiarity = 50, place = null) {
   let state = cast.meet(game.createGame({ seed: 'guard-' + npcId + '-' + familiarity }), npcId);
-  state = cast.set(state, npcId, { ...cast.get(state, npcId), familiarity });
+  state = cast.set({ ...state, money: 300 }, npcId, { ...cast.get(state, npcId), familiarity });
   const begun = game.beginNpcConversation(state, { npcId, place: place || cast.profile(npcId).place }, { npcCastVersion: 2 });
   assert.ok(begun.ok, begun.reason);
   return begun.state;

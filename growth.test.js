@@ -7,7 +7,7 @@ const saves = require('./save.js');
 
 function ready() {
   let seed = 'growth-0';
-  for (let i = 1; game.familyForSeed(seed).id !== 'ordinary'; i++) seed = 'growth-' + i;
+  for (let i = 1; game.familyForSeed(seed).id !== 'comfortable'; i++) seed = 'growth-' + i;
   return game.chooseBudget(game.createGame({ nickname: '养成测试', seed }), game.DEFAULT_BUDGET).state;
 }
 function resolve(state) {

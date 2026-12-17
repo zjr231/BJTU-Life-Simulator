@@ -31,7 +31,7 @@
   function ready(state) {
     let next = state;
     if (game.currentGrant(next) && !game.currentGrant(next).budgetChosen) {
-      const budget = game.chooseBudget(next, game.DEFAULT_BUDGET);
+      const budget = game.chooseBudget(next, game.currentGrant(next).budget);
       if (!budget.ok) throw new Error(budget.reason);
       next = budget.state;
     }

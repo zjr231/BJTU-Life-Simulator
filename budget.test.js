@@ -66,12 +66,12 @@ test('四维预算配置：四维各三档，普通合计4800、最高9000、最
 
 test('确认默认预算不改变金额，并记录四维档位与即时效果', () => {
   const state = game.createGame({ seed: seedFor('ordinary') });
-  assert.equal(state.money, 1200);
+  assert.equal(state.money, 0);
   assert.equal(game.currentGrant(state).budgetChosen, false);
   const result = game.chooseBudget(state, game.DEFAULT_BUDGET);
   assert.equal(result.ok, true, result.reason);
   const next = result.state;
-  assert.equal(next.money, 1200);
+  assert.equal(next.money, 0);
   assert.equal(next.mood, 66);
   assert.equal(next.social, 21);
   assert.equal(next.energy, 84);
@@ -92,7 +92,7 @@ test('确认默认预算不改变金额，并记录四维档位与即时效果',
 });
 
 test('高预算追加差额并截断属性上限，低预算退回差额且不自动偿还校园卡', () => {
-  const rich = game.createGame({ seed: seedFor('affluent') });
+  const rich = { ...game.createGame({ seed: seedFor('affluent') }), money: 5200 }; // 含上学期结余，足够验证最高档。
   assert.equal(rich.money, 5200);
   const high = game.chooseBudget(rich, HIGH);
   assert.equal(high.ok, true, high.reason);
@@ -116,17 +116,17 @@ test('高预算追加差额并截断属性上限，低预算退回差额且不�
   const debt = { ...ordinary, cardDebt: 200 };
   const low = game.chooseBudget(debt, LOW);
   assert.equal(low.ok, true, low.reason);
-  assert.equal(low.state.money, 2900);
+  assert.equal(low.state.money, 1700);
   assert.equal(low.state.cardDebt, 200);
   assert.equal(low.state.mood, 46);
   assert.equal(low.state.social, 16);
   assert.equal(game.currentGrant(low.state).budgetDelta, -1700);
 
   const tight = game.createGame({ seed: seedFor('tight') });
-  assert.equal(tight.money, 400);
+  assert.equal(tight.money, 200);
   const affordable = game.chooseBudget(tight, LOW);
   assert.equal(affordable.ok, true, affordable.reason);
-  assert.equal(affordable.state.money, 2100);
+  assert.equal(affordable.state.money, 900);
 });
 
 test('不可负担、重复确认、非法档位与选课后确认均原子拒绝', () => {
@@ -156,7 +156,7 @@ test('不可负担、重复确认、非法档位与选课后确认均原子拒�
 });
 
 test('预算即时效果只应用一次，不随体能档位缩放，精力按恢复处理', () => {
-  const state = { ...game.createGame({ seed: seedFor('ordinary') }), fitness: 44, energy: 80, mood: 70, social: 20 };
+  const state = { ...game.createGame({ seed: seedFor('ordinary') }), money: 1200, fitness: 44, energy: 80, mood: 70, social: 20 };
   const result = game.chooseBudget(state, { clothing: 'ordinary', food: 'healthy', housing: 'ordinaryDorm', transport: 'basic' });
   assert.equal(result.ok, true, result.reason);
   assert.equal(result.state.energy, 96);
@@ -168,7 +168,7 @@ test('预算即时效果只应用一次，不随体能档位缩放，精力按�
 });
 
 test('住宿三档改变休息恢复与体能上限，未确认预算保持中性', () => {
-  const base = game.createGame({ seed: seedFor('affluent') });
+  const base = { ...game.createGame({ seed: seedFor('affluent') }), money: 2000 };
   const unconfirmed = game.previewActionInvestment(base, 'rest', 1);
   assert.equal(unconfirmed.effect.recovery, 30);
   assert.equal(unconfirmed.effect.fitness, 5);
@@ -195,7 +195,7 @@ test('住宿三档改变休息恢复与体能上限，未确认预算保持中�
 });
 
 test('宿舍事件按住宿档位修正正向心情/社交，负向结果与白名单外事件不变', () => {
-  const base = game.createGame({ seed: seedFor('affluent') });
+  const base = { ...game.createGame({ seed: seedFor('affluent') }), money: 2000 };
   const ordinary = pending(game.chooseBudget(base, game.DEFAULT_BUDGET).state, 'roommateCare');
   const luxury = pending(game.chooseBudget(base, { ...game.DEFAULT_BUDGET, housing: 'luxuryDorm' }).state, 'roommateCare');
   const shared = pending(game.chooseBudget(base, { ...game.DEFAULT_BUDGET, housing: 'offCampus' }).state, 'roommateCare');
@@ -223,7 +223,7 @@ test('宿舍事件按住宿档位修正正向心情/社交，负向结果与白�
 });
 
 test('投入型宿舍事件的均值预览与提交都叠加住宿修正', () => {
-  const base = game.createGame({ seed: seedFor('affluent') });
+  const base = { ...game.createGame({ seed: seedFor('affluent') }), money: 2000 };
   const ordinary = pending(game.chooseBudget(base, { ...game.DEFAULT_BUDGET, housing: 'ordinaryDorm' }).state, 'night');
   const luxury = pending(game.chooseBudget(base, { ...game.DEFAULT_BUDGET, housing: 'luxuryDorm' }).state, 'night');
   const plain = pending(base, 'night');
@@ -242,7 +242,7 @@ test('投入型宿舍事件的均值预览与提交都叠加住宿修正', () =>
 });
 
 test('宿舍内室友交流叠加住宿加成，其他地点行动不受影响', () => {
-  const base = game.createGame({ seed: seedFor('affluent') });
+  const base = { ...game.createGame({ seed: seedFor('affluent') }), money: 2000 };
   const ordinary = game.chooseBudget(base, game.DEFAULT_BUDGET).state;
   const luxury = game.chooseBudget(base, { ...game.DEFAULT_BUDGET, housing: 'luxuryDorm' }).state;
   const shared = game.chooseBudget(base, { ...game.DEFAULT_BUDGET, housing: 'offCampus' }).state;
@@ -260,7 +260,7 @@ test('宿舍内室友交流叠加住宿加成，其他地点行动不受影响',
 });
 
 test('宿舍地点描述随住宿档位变化，未确认预算回退默认描述且不修改配置', () => {
-  const base = game.createGame({ seed: seedFor('affluent') });
+  const base = { ...game.createGame({ seed: seedFor('affluent') }), money: 2000 };
   const defaultDescription = game.PLACES.dorm.description;
   assert.equal(game.placeDescription(base, 'dorm'), defaultDescription);
   const seen = new Set();

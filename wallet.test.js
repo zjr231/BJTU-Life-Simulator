@@ -30,7 +30,10 @@ function pending(state, id) {
   return { ...state, phase: 'eventPending', pendingEvent: { id, term: state.term, instanceId: 'daily:' + id + ':' + state.term } };
 }
 
-test('独立种子分配四类家庭，普通家庭到账6000、预留4800、可用1200', () => {
+test('独立种子分配四类家庭，各家庭预留可负担的生活预算', () => {
+  assert.deepEqual(game.FAMILIES.map(f => [f.id, f.termAllowance, f.weight]), [
+    ['tight', 4000, 20], ['ordinary', 4800, 60], ['comfortable', 5600, 17], ['affluent', 6400, 3]
+  ]);
   for (const family of game.FAMILIES) {
     const seed = seedFor(family.id);
     const state = game.createGame({ seed });
@@ -38,32 +41,76 @@ test('独立种子分配四类家庭，普通家庭到账6000、预留4800、可
     assert.deepEqual(state.background, game.createGame({ seed, legacyEconomy: true }).background);
     assert.equal(state.rng.calls, 2);
     assert.equal(state.economy.familyId, family.id);
-    assert.equal(state.money, family.termAllowance - 4800);
+    assert.equal(state.money, family.termAllowance - (family.id === 'tight' ? 3800 : 4800));
     assert.equal(state.economy.grants[0].allowance, family.termAllowance);
-    assert.equal(state.economy.grants[0].livingCost, 4800);
+    assert.equal(state.economy.grants[0].livingCost, family.id === 'tight' ? 3800 : 4800);
     roundtrip(state);
   }
-  assert.equal(game.createGame({ seed: seedFor('ordinary') }).money, 1200);
-  assert.equal(game.createGame({ seed: seedFor('tight') }).money, 400);
+  assert.equal(game.createGame({ seed: seedFor('ordinary') }).money, 0);
+  assert.equal(game.createGame({ seed: seedFor('tight') }).money, 200);
+});
+
+test('预算较紧时按实际预留补差，结余达到临界值时自动恢复普通档', () => {
+  const seed = seedFor('tight');
+  const start = game.createGame({ seed });
+  const reserved = game.currentGrant(start);
+  assert.deepEqual(reserved.budget, { ...game.DEFAULT_BUDGET, food: 'minimal' });
+  assert.equal(reserved.debtPaid, 0);
+  assert.equal(start.cardDebt, 0);
+  assert.equal(game.chooseBudget(start, game.DEFAULT_BUDGET).ok, false);
+  const cheap = game.chooseBudget(start, { ...reserved.budget, clothing: 'minimal' });
+  assert.equal(cheap.ok, true, cheap.reason);
+  assert.equal(cheap.changes.money, 700);
+  assert.equal(cheap.state.money, 900);
+  assert.equal(game.currentGrant(cheap.state).budgetDelta, -700);
+  const next = resolve(game.continueGame(game.endTerm(roundtrip(cheap.state)).state).state);
+  assert.equal(game.currentGrant(next).openingMoney, 900);
+  assert.deepEqual(game.currentGrant(next).budget, game.DEFAULT_BUDGET);
+  assert.equal(next.money, 100);
+  assert.equal(next.cardDebt, 0);
+  roundtrip(next);
+  for (const [available, cost] of [[4099, 3800], [4100, 4100], [4799, 4100], [4800, 4800]]) {
+    assert.equal(game.openingBudget(available).costs.total, cost);
+  }
+});
+
+test('旧学期保留原拨款，下一学期按新额度发放，混合档重放一致', () => {
+  for (const family of game.FAMILIES) {
+    const seed = seedFor(family.id);
+    const allowance = game.PREVIOUS_ALLOWANCES[family.id];
+    const old = game.replay({ seed, economy: { grants: [{ term: 1, allowance }] },
+      commands: [{ operation: 'chooseBudget', id: game.DEFAULT_BUDGET }, { operation: 'endTerm' }] });
+    assert.equal(old.ok, true, old.reason);
+    const loaded = roundtrip(old.state);
+    assert.equal(loaded.money, allowance - 4800);
+    const next = resolve(game.continueGame(loaded).state);
+    assert.deepEqual(next.economy.grants.map(grant => grant.allowance), [allowance, family.termAllowance]);
+    assert.equal(game.currentGrant(next).openingMoney, loaded.money);
+    const restored = roundtrip(next);
+    const replay = game.replay({ seed, finalState: restored, commands: restored.history.map(entry => entry.command) });
+    assert.equal(replay.ok, true, replay.reason);
+    assert.deepEqual(replay.state.economy, restored.economy);
+    assert.equal(replay.state.money, restored.money);
+  }
 });
 
 test('预览、存读档和期末不再次扣费；进入新学期只拨款一次并结转余额', () => {
-  let state = game.createGame({ seed: seedFor('ordinary') });
+  let state = game.createGame({ seed: seedFor('comfortable') });
   state = resolve(game.executeAction(state, 'show').state);
   const before = structuredClone(state);
   for (let i = 0; i < 3; i++) {
     const summary = game.previewSettlement(state);
-    assert.equal(summary.moneyAfter, 1160);
+    assert.equal(summary.moneyAfter, 760);
     assert.equal(summary.aid, 0);
     assert.equal(summary.livingCost, 4800);
     roundtrip(state);
   }
   assert.deepEqual(state, before);
   const settled = game.endTerm(state).state;
-  assert.equal(settled.money, 1160);
+  assert.equal(settled.money, 760);
   assert.equal(game.endTerm(settled).ok, false);
   state = resolve(game.continueGame(settled, { commandId: 'next-once' }).state);
-  assert.equal(state.money, 2360);
+  assert.equal(state.money, 1560);
   assert.equal(state.economy.grants.length, 2);
   assert.equal(game.continueGame(state, { commandId: 'next-once' }).ok, false);
   roundtrip(state);
@@ -88,7 +135,7 @@ test('勤工与实习各档报酬固定，不受随机数与体能档位影响',
 });
 
 test('事件收费符合新预算，免费看校园汇演与医保；普通消费不足保持原状态', () => {
-  const state = game.createGame({ seed: seedFor('ordinary') });
+  const state = game.createGame({ seed: seedFor('comfortable') });
   for (const [id, choice, cost] of [['canteen', 'queue', 10], ['memorial129', 'watch', 0], ['medicalInsurance', 'register', 0], ['drama', 'buy', 30], ['retake', 'retake', 50]]) {
     const source = pending(state, id);
     const result = game.submitEventChoice(source, choice);
@@ -124,7 +171,7 @@ test('校园卡归还扣除赔偿；余额不足仍可归还，后续工资优�
   assert.equal(result.state.cardDebt, 0);
   roundtrip(result.state);
   state = game.continueGame(game.endTerm(state).state).state;
-  assert.equal(state.money, 360);
+  assert.equal(state.money, 160);
   assert.equal(state.cardDebt, 0);
   assert.equal(state.economy.grants.at(-1).debtPaid, 40);
   roundtrip(state);
@@ -187,6 +234,9 @@ for (const familyId of ['ordinary', 'tight']) test('八学期正常校园生活�
     };
     for (let term = 1; term <= 8; term++) {
       state = resolve(state, true);
+      const budget = game.chooseBudget(state, { ...game.DEFAULT_BUDGET, clothing: 'minimal', food: familyId === 'tight' ? 'minimal' : 'ordinary' });
+      assert.equal(budget.ok, true, budget.reason);
+      state = budget.state;
       state = game.selectCourses(state, game.coursesForTerm(term, state.background.id, state.background.major).slice(0, 3).map(item => item.id)).state;
       if (familyId === 'tight') act('work', 8);
       act('tutoring', 240);

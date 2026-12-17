@@ -22,7 +22,9 @@ function settlePending(state) {
 const COMPANION = { npcCastVersion: 1, companionId: 'yuZhiwei', characterVersion: 2, npcSupportVersion: 1, relationshipVersion: 1 };
 
 function companionState(seed) {
-  let state = game.executeAction(game.createGame({ seed }), 'aquariumVolunteer').state;
+  const funded = game.chooseBudget(game.createGame({ seed }), { ...game.DEFAULT_BUDGET, clothing: 'minimal', food: 'minimal' });
+  assert.ok(funded.ok, funded.reason);
+  let state = game.executeAction(funded.state, 'aquariumVolunteer').state;
   state = settlePending(state);
   for (let term = 1; term <= 3; term++) {
     for (const id of ['walk', 'walk', 'walk', 'selfStudy']) {

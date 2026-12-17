@@ -39,7 +39,7 @@ function nextTerm(state) {
   return next;
 }
 function route(kind) {
-  let state = game.createGame({ nickname: '路线测试', seed: 'routes' });
+  let state = game.createGame({ nickname: '路线测试', seed: 'routes-1' });
   const perform = (id, investment, positionId) => {
     state = resolve(state);
     if (game.isSick(state)) state = act(state, 'treatment');
@@ -145,7 +145,7 @@ test('三个简化背景各有可执行的行动差异', () => {
 
 test('统一学习进度：课程、自学和补习都增加 preparation；资源与前置条件失败不变', () => {
   for (const [id, amount] of [['study', 20], ['selfStudy', 20], ['tutoring', 25]]) {
-    const state = game.createGame({ seed: 'learning' });
+    const state = game.createGame({ seed: 'learning-7' });
     const before = structuredClone(state);
     const result = game.executeAction(state, id);
     assert.ok(result.state.preparation > 0);

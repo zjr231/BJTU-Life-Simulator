@@ -7,7 +7,7 @@ const save = require('./save.js');
 
 function pending(event, seed = 'investment-test') {
   const state = game.createGame({ nickname: '投入测试', seed });
-  return { ...state, phase: 'eventPending', pendingEvent: { id: event, term: 1, instanceId: 'daily:' + event + ':1' } };
+  return { ...state, money: 300, phase: 'eventPending', pendingEvent: { id: event, term: 1, instanceId: 'daily:' + event + ':1' } };
 }
 function roundtrip(state) {
   const values = new Map();

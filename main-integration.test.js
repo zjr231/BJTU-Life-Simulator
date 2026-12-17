@@ -75,6 +75,7 @@ test('旧主分支军训选项 ID 保留校验，已接受训练的旧档会免�
 test('转专业后仍可读取原学院自习优惠的历史投入记录', () => {
   let state = game.createGame({ nickname: '转专业验收', seed: 5 });
   assert.equal(state.background.id, 'information');
+  state = step(game.chooseBudget(state, { ...game.DEFAULT_BUDGET, clothing: 'minimal' }));
   for (let term = 1; term <= 3; term++) {
     state = { ...state, fitness: 60 };
     const plan = term === 1 ? [['selfStudy'], ['study'], ['study'], ['tutoring', 240]]

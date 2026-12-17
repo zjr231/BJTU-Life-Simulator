@@ -34,19 +34,36 @@
     let total = 0;
     return FAMILIES.find(item => (total += item.weight) > roll) || FAMILIES.at(-1);
   }
-  function startEconomyTerm(state) {
+  const PREVIOUS_ALLOWANCES = Object.freeze({ tight: 5200, ordinary: 6000, comfortable: 8000, affluent: 10000 });
+  // 保留普通组合优先级，资金不足时依次试极简衣着、极简饮食、两项极简。
+  function openingBudget(available) {
+    const choices = [
+      DEFAULT_BUDGET,
+      { ...DEFAULT_BUDGET, clothing: 'minimal' },
+      { ...DEFAULT_BUDGET, food: 'minimal' },
+      { ...DEFAULT_BUDGET, clothing: 'minimal', food: 'minimal' }
+    ];
+    for (const choice of choices) {
+      const plan = budgetPlan(choice);
+      if (plan.costs.total <= available) return plan;
+    }
+    throw new Error('开学资金不足以预留最低生活预算');
+  }
+  function startEconomyTerm(state, replayGrants) {
     let economy = state.economy || { version: 2, familyId: familyForSeed(state.rng.seed).id, startTerm: state.term, grants: [] };
     if (economy.grants.some(item => item.term === state.term)) return state;
     if (economy.version === 1) economy = { ...economy, version: 2 };
     const family = FAMILIES.find(item => item.id === economy.familyId);
-    const allowance = family.termAllowance;
-    const defaultPlan = budgetPlan(DEFAULT_BUDGET);
+    // 只在历史重放时使用已发放的旧金额，正常进入下一学期按当前配置拨款。
+    const historical = replayGrants?.find(grant => grant.term === state.term);
+    const allowance = historical?.allowance === PREVIOUS_ALLOWANCES[family.id] ? historical.allowance : family.termAllowance;
+    const defaultPlan = openingBudget(state.money + allowance);
     const livingCost = defaultPlan.costs.total;
-    const debtPaid = Math.min(state.cardDebt || 0, allowance - livingCost);
+    const debtPaid = Math.min(state.cardDebt || 0, Math.max(0, allowance - livingCost));
     const grant = {
       term: state.term, openingMoney: state.money, allowance, livingCost, debtPaid,
       moneyAfter: state.money + allowance - livingCost - debtPaid,
-      budget: { ...DEFAULT_BUDGET }, budgetCosts: { ...defaultPlan.costs },
+      budget: { ...defaultPlan.selection }, budgetCosts: { ...defaultPlan.costs },
       budgetEffects: { mood: 0, social: 0, energy: 0, fitness: 0 },
       budgetModifiers: { restMultiplier: 1, dormMood: 0, dormSocial: 0 },
       budgetDelta: 0, budgetChosen: false, budgetConfig: BUDGET_CONFIG_VERSION
@@ -169,7 +186,7 @@
       social: RULES.initialSocial, fitness: RULES.initialFitness, mood: RULES.initialMood, preparation: 0, furtherStudy: 0, jobPreparation: 0,
       counts: {}, courses: [], selectedCourses: [], exam: null, history: [], summary: null, pendingEvent: null, eventQueue: [], eventFlags: {}, eventHistory: [], experiences: [], chains, endingOptions: null, result: null, npcChats: {}
     };
-    return options.legacyEconomy ? state : startEconomyTerm({ ...state, money: 0 });
+    return options.legacyEconomy ? state : startEconomyTerm({ ...state, money: 0 }, options.replayGrants);
   }
   function getAction(state, id, sickVisitVersion = 1) {
     if (!own(ACTIONS, id)) return null;
@@ -1571,7 +1588,7 @@
     const followingTerm = { ...state, term: state.term + 1, phase: 'playing', time: 12, energy: Math.min(RULES.maxEnergy, openingEnergy), preparation: 0, counts: {}, summary: null, selectedCourses: [], exam: null, npcChats: {}, ...(state.relationships ? { relationships: { ...state.relationships, term: state.term + 1, talks: 0, talkGrowth: 0, interactions: 0, ...(state.relationships.zhouNing?.life ? { zhouNing: { ...state.relationships.zhouNing, life: { ...state.relationships.zhouNing.life, energy: 80 } } } : {}) } } : {}) };
     let next = state.term === 8
       ? { ...state, phase: 'endingChoice', endingOptions: evaluateEndings(state), selectedCourses: [], exam: null }
-      : attachEvents(!state.economy && followingTerm.term < (options.economyStartTerm || 1) ? followingTerm : startEconomyTerm(followingTerm), 'newTerm');
+      : attachEvents(!state.economy && followingTerm.term < (options.economyStartTerm || 1) ? followingTerm : startEconomyTerm(followingTerm, options.replayGrants), 'newTerm');
     if (state.term < 8 && next.relationships?.people) next.relationships = {...next.relationships, eventCompanion:null, people:Object.fromEntries(Object.entries(next.relationships.people).map(([id,person])=>[id,{...person,life:{...person.life,energy:80}}]))};
     return commit(state, next, { operation: 'continueGame' }, { action: 'continueGame', title: state.term === 8 ? '评估毕业方向' : '进入下一学期' }, command.commandId);
   }
@@ -1827,12 +1844,14 @@
     const validator = typeof module !== 'undefined' && module.exports ? require('./state-validation.js') : root.CampusStateValidation;
     return validator.validate(state, api, random);
   }
-  function replay({ nickname, seed, commands, legacyEconomy = false, economyStartTerm = legacyEconomy ? 2 : 1, relationshipsInitialized = false, onStep }) {
-    let state = createGame({ nickname, seed, legacyEconomy: legacyEconomy || economyStartTerm > 1 });
+  function replay({ nickname, seed, commands, finalState, economy = finalState?.economy, legacyEconomy = false, economyStartTerm = legacyEconomy ? 2 : 1, relationshipsInitialized = false, onStep }) {
+    const replayGrants = economy?.grants;
+    let state = createGame({ nickname, seed, replayGrants, legacyEconomy: legacyEconomy || economyStartTerm > 1 });
     if (relationshipsInitialized) state.relationships = relationships.create();
     for (const [index, command] of commands.entries()) {
       const before = state;
       const args = { commandId: command.commandId || 'replay:' + index, expectedRevision: state.revision, eventInstanceId: command.eventInstanceId, investment: command.investment, extra: command.extra, positionId: command.positionId, economyStartTerm, relationshipVersion: command.relationshipVersion || 0, companionId: command.companionId, characterVersion: command.characterVersion || 0, proposalRevision: command.proposalRevision, agentProposalRevision: command.agentProposalRevision, zhouCameo: command.zhouCameo, npcCastVersion: command.npcCastVersion || 0, npcId: command.npcId, npcSupportVersion: command.npcSupportVersion || 0, npcEmotionVersion: command.npcEmotionVersion || 0 };
+      args.replayGrants = replayGrants;
       args.legacyStudyLimit = !state.history.some(entry => entry.term === state.term && entry.command.operation === 'submitLibraryStudy');
       // Older visit commands preserve their original fitness cost when replayed.
       args.sickVisitVersion = command.sickVisitVersion ?? 0;
@@ -1865,7 +1884,7 @@
     }
     return { ok: true, state };
   }
-  const api = { RULES, FAMILIES, ACTION_EXTRAS, GROWTH_NODES, GROWTH_DIMENSIONS, growthRequirements, growthAvailability, growthStatus, purchaseGrowth, BUDGET_DIMENSIONS, DEFAULT_BUDGET, BUDGET_CONFIG_VERSION, budgetPlan, currentGrant, activeBudget, housingFor, placeFor, placeDescription, applyDormEventBonus, eventChoiceEffect, familyForSeed, budgetFor, getActionExtra, actionExtraAvailability, FITNESS_TIERS, BASKETBALL, fitnessTier, isSick, fitnessAdjustedEffect, ILLNESS_REASON, SICK_LEAVE_ID, TERM_NAMES, BACKGROUNDS, PLACES, ACTIONS, ACTION_INVESTMENTS, EVENTS, EVENT_INVESTMENTS, LEGACY_INVESTMENTS, ENDINGS, TERMINAL_ENDINGS, CHAIN_NAMES, AI_CHAT, NPC_CHAT, COURSES, SUBJECTS, QUESTIONS, LEGACY_QUESTIONS, courseById, coursesForTerm, generateExam, ratingFor, gradeFor, createGame, validateNickname, getAction, getActionInvestment, previewActionInvestment, getEventInvestment, previewEventInvestment, averageGrade, economySummary, economyTag, basketballReward, availability, previewChanges, executeAction, completeBasketball, eventAvailability, submitEventChoice, previewSettlement, selectCourses, chooseBudget, beginExam, updateExamAnswers, submitExam, cheatExam, endTerm, continueGame, evaluateEndings, advisories, ADVISORIES, resume, RESUME, COMPANIES, POSITIONS, positionAvailability, REAPPLY_GAP, internshipRequirementMet, internshipProgress, settleInternship, setTargetPosition, REQUIREMENT_LABELS, TIER_LABELS, chooseEnding, npcChatAvailability, chatWithNpc, validateState, stateBrief, replay, getTermStage, resumeRequiredEvents };
+  const api = { RULES, FAMILIES, PREVIOUS_ALLOWANCES, openingBudget, ACTION_EXTRAS, GROWTH_NODES, GROWTH_DIMENSIONS, growthRequirements, growthAvailability, growthStatus, purchaseGrowth, BUDGET_DIMENSIONS, DEFAULT_BUDGET, BUDGET_CONFIG_VERSION, budgetPlan, currentGrant, activeBudget, housingFor, placeFor, placeDescription, applyDormEventBonus, eventChoiceEffect, familyForSeed, budgetFor, getActionExtra, actionExtraAvailability, FITNESS_TIERS, BASKETBALL, fitnessTier, isSick, fitnessAdjustedEffect, ILLNESS_REASON, SICK_LEAVE_ID, TERM_NAMES, BACKGROUNDS, PLACES, ACTIONS, ACTION_INVESTMENTS, EVENTS, EVENT_INVESTMENTS, LEGACY_INVESTMENTS, ENDINGS, TERMINAL_ENDINGS, CHAIN_NAMES, AI_CHAT, NPC_CHAT, COURSES, SUBJECTS, QUESTIONS, LEGACY_QUESTIONS, courseById, coursesForTerm, generateExam, ratingFor, gradeFor, createGame, validateNickname, getAction, getActionInvestment, previewActionInvestment, getEventInvestment, previewEventInvestment, averageGrade, economySummary, economyTag, basketballReward, availability, previewChanges, executeAction, completeBasketball, eventAvailability, submitEventChoice, previewSettlement, selectCourses, chooseBudget, beginExam, updateExamAnswers, submitExam, cheatExam, endTerm, continueGame, evaluateEndings, advisories, ADVISORIES, resume, RESUME, COMPANIES, POSITIONS, positionAvailability, REAPPLY_GAP, internshipRequirementMet, internshipProgress, settleInternship, setTargetPosition, REQUIREMENT_LABELS, TIER_LABELS, chooseEnding, npcChatAvailability, chatWithNpc, validateState, stateBrief, replay, getTermStage, resumeRequiredEvents };
   Object.assign(api, { getRelationships, companionAvailability, zhouNingAvailability, interactWithZhouNing, relationshipRules: relationships, characterAgent, zhouNingCandidates, zhouNingOpportunity, recordZhouNingDialogue, resolveZhouNingProposal, npcSupport });
   Object.assign(api, { RANDOM_POOL, CAMPUS_SCHEDULE });
   Object.assign(api, { LIBRARY_STUDY, libraryStudyAvailability, libraryStudyIntroduction, canMeetZhouNingAtLibrary, meetZhouNingAtLibrary,

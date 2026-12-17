@@ -96,7 +96,7 @@ let gateSection = null;
 const openActionCards = new Set();
 const compactGameScreen = window.matchMedia?.('(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-width: 1050px) and (max-height: 540px)');
 let budgetDraft = null;
-let budgetDraftTerm = null;
+let budgetDraftGrant = null;
 let lastHotspot = null;
 let dialogMode = null;
 let terminalChoice = null;
@@ -361,9 +361,9 @@ function showBudget() {
   if (!state || state.phase !== 'playing') { resumePhase(); return; }
   const grant = game.currentGrant(state);
   if (!grant || !grant.budget || grant.budgetChosen) { resumePhase(); return; }
-  if (budgetDraftTerm !== state.term) {
+  if (!budgetDraft || budgetDraftGrant !== grant) {
     budgetDraft = { ...grant.budget };
-    budgetDraftTerm = state.term;
+    budgetDraftGrant = grant;
   }
   const plan = game.budgetPlan(budgetDraft);
   const affordable = !!plan && plan.costs.total - grant.livingCost <= state.money;
@@ -412,7 +412,7 @@ function submitBudget() {
     return;
   }
   budgetDraft = null;
-  budgetDraftTerm = null;
+  budgetDraftGrant = null;
   audio?.play('success');
   showToast('学期预算已确认');
   resumePhase();
@@ -426,7 +426,7 @@ function budgetMarkup({ showPlan = true } = {}) {
   const status = grant.budget && grant.budgetChosen
     ? '<span>预算合计 <b>' + grant.livingCost + ' 元</b></span><span>' + (grant.budgetDelta > 0 ? '追加' : grant.budgetDelta < 0 ? '退回' : '与默认预留持平') + '<b>' + (grant.budgetDelta > 0 ? '−' : grant.budgetDelta < 0 ? '+' : '') + Math.abs(grant.budgetDelta) + ' 元</b></span>'
     : '<span>默认预留 <b>' + grant.livingCost + ' 元</b></span>';
-  return '<section class="wallet-budget"><h3>本学期生活费 · ' + h(family.label) + '</h3><p>家里已一次性转入本学期生活费 <b>' + family.termAllowance + ' 元</b>。</p><div class="summary-lines"><span>上学期结余 <b>' + grant.openingMoney + ' 元</b></span><span>家庭生活费到账 <b>+' + grant.allowance + ' 元</b></span>' + (plan ? dimensionLines : '') + status + (grant.debtPaid ? '<span>校园卡赔偿 <b>−' + grant.debtPaid + ' 元</b></span>' : '') + '<span>开学可支配资金 <b>' + grant.moneyAfter + ' 元</b></span></div>' + ((state.cardDebt || 0) ? '<p class="action-warning">校园卡赔偿待还 ' + state.cardDebt + ' 元，后续收入优先偿还。</p>' : '') + '</section>';
+  return '<section class="wallet-budget"><h3>本学期生活费 · ' + h(family.label) + '</h3><p>家里已一次性转入本学期生活费 <b>' + grant.allowance + ' 元</b>。</p><div class="summary-lines"><span>上学期结余 <b>' + grant.openingMoney + ' 元</b></span><span>家庭生活费到账 <b>+' + grant.allowance + ' 元</b></span>' + (plan ? dimensionLines : '') + status + (grant.debtPaid ? '<span>校园卡赔偿 <b>−' + grant.debtPaid + ' 元</b></span>' : '') + '<span>开学可支配资金 <b>' + grant.moneyAfter + ' 元</b></span></div>' + ((state.cardDebt || 0) ? '<p class="action-warning">校园卡赔偿待还 ' + state.cardDebt + ' 元，后续收入优先偿还。</p>' : '') + '</section>';
 }
 function cashflowMarkup() {
   const flow = game.economySummary(state);
@@ -5031,7 +5031,7 @@ if (typeof CampusDeveloperPanel !== 'undefined') {
     resetNpcSummaryJobs();
     clearTimeout(unlockTimer); uiLocked = false;
     actionDrafts.clear(); eventDrafts.clear(); openActionCards.clear(); pendingActionExtra = null;
-    budgetDraft = null; budgetDraftTerm = null; terminalChoice = null; termUnlockQueue = [];
+    budgetDraft = null; budgetDraftGrant = null; terminalChoice = null; termUnlockQueue = [];
     zhouChatDraft = ''; zhouChatNotice = ''; zhouHistoryOpen = false;
     state = next;
     savedRevision = -1; savedAt = ''; saveNotice = developerTesting ? '隔离测试副本，普通游戏存档不受影响。' : '';
@@ -5047,7 +5047,7 @@ if (typeof CampusDeveloperPanel !== 'undefined') {
   developerPanel = CampusDeveloperPanel.install({
     storage, state: () => state, failures: () => failures,
     capture: () => ({ state, activeSaveSlot, savedRevision, savedNpcDialogueSummaries, savedAt, saveNotice, failures, activePlace, gateSection,
-      budgetDraft, budgetDraftTerm, acknowledgedResultRevision, basketball: !!basketballSession, uiLocked,
+      budgetDraft, budgetDraftGrant, acknowledgedResultRevision, basketball: !!basketballSession, uiLocked,
       activeNpcId, zhouView, zhouChatDraft, zhouChatNotice, zhouHistoryOpen, saveTarget, terminalChoice,
       animal: captureDeveloperAnimal(),
       eventDrafts: [...eventDrafts], actionDrafts: [...actionDrafts], openActionCards: [...openActionCards], pendingActionExtra,
@@ -5066,7 +5066,7 @@ if (typeof CampusDeveloperPanel !== 'undefined') {
       activeSaveSlot = snapshot.activeSaveSlot; savedRevision = snapshot.savedRevision; savedAt = snapshot.savedAt; saveNotice = snapshot.saveNotice;
       savedNpcDialogueSummaries = snapshot.savedNpcDialogueSummaries;
       failures.splice(0, failures.length, ...snapshot.failures);
-      budgetDraft = snapshot.budgetDraft; budgetDraftTerm = snapshot.budgetDraftTerm; acknowledgedResultRevision = snapshot.acknowledgedResultRevision;
+      budgetDraft = snapshot.budgetDraft; budgetDraftGrant = snapshot.budgetDraftGrant; acknowledgedResultRevision = snapshot.acknowledgedResultRevision;
       activeNpcId = snapshot.activeNpcId; zhouView = snapshot.zhouView; zhouChatDraft = snapshot.zhouChatDraft; zhouChatNotice = snapshot.zhouChatNotice; zhouHistoryOpen = snapshot.zhouHistoryOpen;
       saveTarget = snapshot.saveTarget; terminalChoice = snapshot.terminalChoice; pendingActionExtra = snapshot.pendingActionExtra;
       for (const [key,value] of snapshot.eventDrafts) eventDrafts.set(key,value);

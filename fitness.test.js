@@ -162,7 +162,7 @@ test('投入档位不改变体能消耗，事件结果合并后也只扣一次',
 });
 
 test('体能消耗可保存、读档并随整局历史精确重放', () => {
-  let state = game.createGame({ nickname: '重放体能', seed: 'fitness-replay' });
+  let state = game.createGame({ nickname: '重放体能', seed: 'fitness-replay-8' });
   for (const id of ['exercise', 'study', 'rest', 'walk', 'gym']) {
     const result = game.executeAction(resolve(state), id);
     assert.equal(result.ok, true, id + ': ' + result.reason);

@@ -21,7 +21,8 @@ function roundtrip(state) {
   assert.deepEqual(next(slots.load(1)), state);
 }
 function studied(seed, visits) {
-  let s = next(game.chooseBudget(game.createGame({ seed }), game.DEFAULT_BUDGET));
+  const start = game.createGame({ seed });
+  let s = next(game.chooseBudget(start, game.currentGrant(start).budget));
   const ids = game.coursesForTerm(1, s.background.id, s.background.major).slice(0, 3).map(x => x.id);
   s = next(game.selectCourses(s, ids));
   for (let i = 0; i < visits; i++) {
@@ -49,7 +50,7 @@ test('高档课堂按 26 点精力校验，沿用 30 点收益曲线再加成，
 
 test('旧高档记录与新档位可在同一存档内精确重放', () => {
   const seed = 'legacy-high';
-  const old = next(game.replay({ seed, commands: [
+  const old = next(game.replay({ seed, economy: { grants: [{ term: 1, allowance: 6000 }] }, commands: [
     { operation: 'executeAction', id: 'study', npcCastVersion: 2, npcSupportVersion: 1, relationshipVersion: 1, investment: 30, extra: 'materials' }
   ] }));
   assert.deepEqual([old.energy, old.preparation], [50, 21.83]);

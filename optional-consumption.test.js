@@ -21,7 +21,7 @@ function roundtrip(state) {
 
 test('资料只增加最多2点绝对进度，不降低原有时间精力成本，不增加随机数调用', () => {
   for (let seed = 0; seed < 60; seed++) for (const fitness of [25, 50, 70, 90]) for (const id of ['study', 'selfStudy']) {
-    const state = { ...game.createGame({ seed: 'materials-' + seed }), fitness };
+    const state = { ...game.createGame({ seed: 'materials-' + seed }), money: 80, fitness };
     const original = structuredClone(state);
     const plain = game.executeAction(state, id);
     const paid = game.executeAction(state, id, { extra: 'materials' });
@@ -74,7 +74,7 @@ test('随机基础收获已封顶时免收资料费，不占购买次数；部�
   let skipped = false;
   let partial = false;
   for (let seed = 0; seed < 1000 && !(skipped && partial); seed++) {
-    const source = { ...game.createGame({ seed: 'capped-extra-' + seed }), preparation: 77 };
+    const source = { ...game.createGame({ seed: 'capped-extra-' + seed }), money: 80, preparation: 77 };
     const plain = game.executeAction(source, 'study');
     const result = game.executeAction(source, 'study', { extra: 'materials' });
     assert.equal(result.ok, true, result.reason);
@@ -98,7 +98,7 @@ test('随机基础收获已封顶时免收资料费，不占购买次数；部�
 });
 
 test('零食分享小幅增加社交与心情，每学期一次，其他事件不受影响', () => {
-  const state = game.createGame({ seed: 'snack-extra' });
+  const state = game.createGame({ seed: 'snack-extra-5' });
   const plain = game.executeAction(state, 'chat');
   const paid = game.executeAction(state, 'chat', { extra: 'snacks' });
   assert.equal(paid.changes.social - plain.changes.social, 1);
@@ -112,7 +112,7 @@ test('零食分享小幅增加社交与心情，每学期一次，其他事件�
 });
 
 test('可选消费精确重放、存读档、重复命令防护与消费记录校验', () => {
-  let state = game.createGame({ seed: 'extra-replay' });
+  let state = game.createGame({ seed: 'extra-replay-3' });
   const result = game.executeAction(state, 'study', { commandId: 'materials-once', extra: 'materials' });
   state = resolve(result.state);
   const duplicate = game.executeAction(state, 'study', { commandId: 'materials-once', extra: 'materials' });

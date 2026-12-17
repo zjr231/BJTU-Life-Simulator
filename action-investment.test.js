@@ -6,7 +6,7 @@ const random = require('./rng.js');
 const saves = require('./save.js');
 
 function actionable(id, seed = 'routine-investment') {
-  const state = { ...game.createGame({ seed }), term: 5 };
+  const state = { ...game.createGame({ seed }), term: 5, money: 300 };
   const action = game.ACTIONS[id];
   if (action.chain) state.chains[action.chain] = { status: 'active', progress: 0, startedTerm: 4, deadline: 6, nextEligibleTerm: 1, reviewAfter: 4 };
   return state;

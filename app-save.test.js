@@ -26,9 +26,9 @@ test('家庭预算在预算页、钱包与成长记录中展示；录取页不�
   ui.evaluate('showBudget()');
   const budget = ui.element('#dialogBody').innerHTML;
   assert.match(budget, /本学期生活费/);
-  assert.match(budget, /\+6000 元/);
+  assert.match(budget, /\+4800 元/);
   assert.match(budget, /默认预留 <b>4800 元/);
-  assert.match(budget, /1200 元/);
+  assert.match(budget, /开学可支配资金 <b>0 元/);
   assert.doesNotMatch(budget, /当前可用余额/);
   assert.ok(budget.indexOf('data-budget-tier=') < budget.indexOf('本学期预算合计'));
   assert.ok(budget.indexOf('本学期预算合计') < budget.indexOf('本学期生活费'));
@@ -213,7 +213,7 @@ test('顶部导航收敛为四组，组内页签切换对应面板', () => {
 
 test('学习先询问可选资料；确认前不扣费，购买后仅加2点且不会重复提交', () => {
   const ui = app();
-  ui.start();
+  ui.start(true, { ...game.DEFAULT_BUDGET, clothing: 'minimal', food: 'minimal' });
   ui.evaluate('openPlace("think")');
   const before = ui.evaluate('JSON.stringify(state)');
   const plain = game.executeAction(JSON.parse(before), 'study', { investment: 15, npcSupportVersion: 1, npcCastVersion: 1 });
@@ -241,7 +241,7 @@ test('学习先询问可选资料；确认前不扣费，购买后仅加2点且�
 
 test('取消可选消费不会执行所选行动', () => {
   const ui = app();
-  ui.start();
+  ui.start(true, { ...game.DEFAULT_BUDGET, clothing: 'minimal', food: 'minimal' });
   ui.evaluate('openPlace("think")');
   const before = ui.evaluate('JSON.stringify(state)');
   ui.click('#actionList', { action: 'study', revision: String(ui.evaluate('state.revision')) });
@@ -253,7 +253,7 @@ test('取消可选消费不会执行所选行动', () => {
 
 test('跳过可选消费只执行基础行动', () => {
   const ui = app();
-  ui.start();
+  ui.start(true, { ...game.DEFAULT_BUDGET, clothing: 'minimal', food: 'minimal' });
   ui.evaluate('openPlace("think")');
   const before = ui.evaluate('state');
   ui.click('#actionList', { action: 'study', revision: String(ui.evaluate('state.revision')) });
@@ -290,7 +290,7 @@ test('学习资料的余额边界：0 和 79 元只结算基础学习，80 元�
 
 test('仅三项行动有可选消费，付费确认使用原版本号，过期时不扣费', () => {
   const ui = app();
-  ui.start();
+  ui.start(true, { ...game.DEFAULT_BUDGET, clothing: 'minimal', food: 'minimal' });
   ui.evaluate('openPlace("think")');
   assert.equal(ui.evaluate('offerActionExtra("tutoring", state.revision, 100)'), false);
   ui.click('#actionList', { action: 'study', revision: String(ui.evaluate('state.revision')) });
@@ -310,7 +310,7 @@ function growthUi() {
   ui.start();
   let seed = 'growth-ui-0';
   for (let i = 1; game.familyForSeed(seed).id !== 'ordinary'; i++) seed = 'growth-ui-' + i;
-  ui.evaluate('state = CampusGame.createGame({seed: ' + JSON.stringify(seed) + '}); state = CampusGame.chooseBudget(state, CampusGame.DEFAULT_BUDGET).state; state = CampusGame.selectCourses(state, CampusGame.coursesForTerm(state.term, state.background.id, state.background.major).slice(0, 3).map(course => course.id)).state; uiLocked = false; dialog.close(); renderState()');
+  ui.evaluate('state = CampusGame.createGame({seed: ' + JSON.stringify(seed) + '}); state = CampusGame.chooseBudget(state, { ...CampusGame.DEFAULT_BUDGET, clothing: "minimal" }).state; state = CampusGame.selectCourses(state, CampusGame.coursesForTerm(state.term, state.background.id, state.background.major).slice(0, 3).map(course => course.id)).state; uiLocked = false; dialog.close(); renderState()');
   return ui;
 }
 
@@ -318,7 +318,7 @@ test('养成侧栏展示价格、解锁进度与余额，购买后刷新并可�
   const ui = growthUi();
   ui.element('#growthToggle').emit('click', { stopPropagation() {} });
   assert.equal(ui.evaluate('openPanelName'), 'growth');
-  assert.match(ui.element('#growthOverview').innerHTML, /1200/);
+  assert.match(ui.element('#growthOverview').innerHTML, /700/);
   assert.match(ui.element('#growthNodes').innerHTML, /舒适寝具/);
   // 移动端将节点树与详情拆成两页，详情页提供返回按钮。
   assert.equal(ui.evaluate('growthView'), 'tree');
@@ -359,7 +359,7 @@ test('养成侧栏展示价格、解锁进度与余额，购买后刷新并可�
   assert.match(ui.element('#growthDetails').innerHTML, /每次休息额外恢复 3 点精力/);
   const before = ui.evaluate('state.revision');
   ui.click('#growthPurchase', { growthBuy: 'bedding', revision: String(before) });
-  assert.equal(ui.evaluate('state.money'), 900);
+  assert.equal(ui.evaluate('state.money'), 400);
   assert.equal(ui.element('#growthCount').textContent, '1 / 16');
   assert.match(ui.element('#growthNodes').innerHTML, /已拥有 ✓/);
   assert.match(ui.element('#growthNotice').textContent, /支出 300 元/);
@@ -487,7 +487,7 @@ function app(storage = memory(), withSms = false, autoStart = true, withAnimals 
     element(selector).emit('click', { target: { closest: () => ({ dataset }) }, stopPropagation() {} });
   }
   return { storage, element, evaluate, click, window, playthrough,
-    start(selectCourses = true) {
+    start(selectCourses = true, budget = null) {
       element('#nicknameInput').value = '界面测试';
       evaluate('startGame()');
       assert.equal(evaluate('dialogMode'), 'enrollment');
@@ -495,6 +495,7 @@ function app(storage = memory(), withSms = false, autoStart = true, withAnimals 
       assert.equal(evaluate('dialogMode'), 'tutorial');
       click('#dialogButtons', { dialogAction: 'resume' });
       if (selectCourses && ['courseSelection', 'budget'].includes(evaluate('dialogMode'))) {
+        if (budget) evaluate('state = CampusGame.chooseBudget(state, ' + JSON.stringify(budget) + ').state');
         const ids = evaluate('CampusGame.coursesForTerm(state.term, state.background.id, state.background.major).slice(0, 3).map((course) => course.id)');
         evaluate('state = CampusGame.selectCourses(state, ' + JSON.stringify(ids) + ', { expectedRevision: state.revision }).state; renderState(); resumePhase()');
         assert.equal(evaluate('state.selectedCourses.length'), 3);
@@ -2217,7 +2218,7 @@ test('摸猫和摸鹅时底部选项保持可用，结算后可继续互动', ()
   ];
   for (const { species, catId, name, petLabel, mapAtlas, atlas, pose, title, result, mood } of cases) {
     const ui = app(memory(), false, true, true);
-    ui.start();
+    ui.start(true, { ...game.DEFAULT_BUDGET, clothing: 'minimal', food: 'minimal' });
     ui.window.animal = { id: 1, species, catId, x: 25, y: 50 };
     ui.evaluate('animalSystem = { tick: () => window.animal, finish() {} }; renderAnimalLayer(window.animal, true)');
     assert.ok(ui.element('#animalLayer').innerHTML.includes('aria-label="遇见' + name + '"'));
@@ -2276,7 +2277,7 @@ test('不同猫咪使用不同的初始姿态', () => {
 
 test('动物互动通过底部菜单切换，结算后自动回到菜单', () => {
   const ui = app(memory(), false, true, true);
-  ui.start();
+  ui.start(true, { ...game.DEFAULT_BUDGET, clothing: 'minimal', food: 'minimal' });
   ui.window.animal = { id: 1, species: 'cat', catId: 'wumei', x: 25, y: 50 };
   ui.evaluate('animalSystem = { tick: () => window.animal, finish() {} }; renderAnimalLayer(window.animal, true)');
   ui.click('#animalLayer', { animalId: '1' });
@@ -2400,12 +2401,33 @@ test('读档后，旧存档的迟到反思不会写入当前进度', async () =>
   assert.equal(ui.evaluate('hasUnsavedProgress()'), false);
 });
 
+test('紧预算家庭开局预选可负担档位，改选按实际预留退补', () => {
+  const ui = app();
+  ui.start(false);
+  ui.evaluate('state = CampusGame.createGame({ seed: "4" }); showBudget()');
+  assert.equal(ui.evaluate('state.economy.familyId'), 'tight');
+  assert.equal(ui.evaluate('budgetDraft.food'), 'minimal');
+  assert.match(ui.element('#dialogBody').innerHTML, /本学期预算合计 3800 元/);
+  assert.doesNotMatch(ui.element('#dialogButtons').innerHTML, /disabled/);
+  ui.click('#dialogBody', { budgetDimension: 'food', budgetTier: 'ordinary' });
+  assert.match(ui.element('#dialogBody').innerHTML, /余额不足，还差 800 元/);
+  assert.match(ui.element('#dialogButtons').innerHTML, /disabled/);
+  ui.click('#dialogBody', { budgetDimension: 'food', budgetTier: 'minimal' });
+  ui.click('#dialogBody', { budgetDimension: 'clothing', budgetTier: 'minimal' });
+  assert.match(ui.element('#dialogBody').innerHTML, /退回 700 元/);
+  ui.click('#dialogButtons', { dialogAction: 'budgetConfirm' });
+  ui.flush();
+  assert.equal(ui.evaluate('state.money'), 900);
+  assert.equal(ui.evaluate('state.cardDebt'), 0);
+  assert.equal(ui.evaluate('dialogMode'), 'courseSelection');
+});
+
 test('开学预算四项各三档可选、低体能警告与不可负担禁用', () => {
   const ui = app();
   ui.start(false);
   let seed = 'budget-picker-0';
   for (let i = 0; game.familyForSeed(seed).id !== 'ordinary'; i++) seed = 'budget-picker-' + (i + 1);
-  ui.evaluate('state = CampusGame.createGame({ seed: ' + JSON.stringify(seed) + ' }); budgetDraft = null; budgetDraftTerm = null; renderState(); showBudget()');
+  ui.evaluate('state = CampusGame.createGame({ seed: ' + JSON.stringify(seed) + ' }); budgetDraft = null; budgetDraftGrant = null; renderState(); showBudget()');
   assert.equal(ui.evaluate('dialogMode'), 'budget');
   let body = ui.element('#dialogBody').innerHTML;
   // 四个维度都渲染三个可选档位，legacy 档位不出现在界面。
@@ -2422,7 +2444,7 @@ test('开学预算四项各三档可选、低体能警告与不可负担禁用',
   assert.match(body, /与默认预留持平/);
   assert.equal((body.match(/aria-pressed="true"/g) || []).length, 4);
   assert.doesNotMatch(ui.element('#dialogButtons').innerHTML, /disabled/);
-  assert.equal(ui.evaluate('state.money'), 1200);
+  assert.equal(ui.evaluate('state.money'), 0);
 
   ui.evaluate('state = { ...state, fitness: 21 }; showBudget()');
   assert.match(ui.element('#dialogBody').innerHTML, /预计体能 24，低于 25 会生病/);
@@ -2454,7 +2476,7 @@ test('开学预算四项各三档可选、低体能警告与不可负担禁用',
   body = ui.element('#dialogBody').innerHTML;
   assert.match(body, /本学期预算合计 6800 元/);
   assert.match(body, /需追加 2000 元/);
-  assert.match(body, /余额不足，还差 800 元/);
+  assert.match(body, /余额不足，还差 2000 元/);
   assert.match(ui.element('#dialogButtons').innerHTML, /disabled/);
   const revision = ui.evaluate('state.revision');
   ui.click('#dialogButtons', { dialogAction: 'budgetConfirm' });
@@ -2471,7 +2493,7 @@ test('开学预算四项各三档可选、低体能警告与不可负担禁用',
   assert.equal(ui.evaluate('state.economy.grants[0].budget.food'), 'ordinary');
   assert.equal(ui.evaluate('state.economy.grants[0].budget.housing'), 'ordinaryDorm');
   assert.equal(ui.evaluate('state.economy.grants[0].budget.transport'), 'basic');
-  assert.equal(ui.evaluate('state.money'), 1200);
+  assert.equal(ui.evaluate('state.money'), 0);
 });
 
 test('开考确认显示剩余时间和平时分，打开与取消均不生成试卷或修改进度', () => {

@@ -49,15 +49,20 @@
         if (!object(e) || ![1, 2].includes(e.version) || e.familyId !== game.familyForSeed(state.rng.seed).id || !integer(e.startTerm, 1, state.term) || !Array.isArray(e.grants) || e.grants.length !== state.term - e.startTerm + 1) return fail('家庭与学期预算');
         const family = game.FAMILIES.find(item => item.id === e.familyId);
         let sawBudget = false;
+        let sawCurrentAllowance = false;
         for (const [index, grant] of e.grants.entries()) {
-          if (!object(grant) || grant.term !== e.startTerm + index || !integer(grant.openingMoney, 0, 1000000) || grant.allowance !== family.termAllowance || !integer(grant.livingCost, 0, 1000000) || !integer(grant.debtPaid, 0, Math.max(0, grant.allowance - grant.livingCost)) || grant.moneyAfter !== grant.openingMoney + grant.allowance - grant.livingCost - grant.debtPaid) return fail('学期拨款记录');
+          if (!object(grant) || grant.term !== e.startTerm + index || !integer(grant.openingMoney, 0, 1000000)) return fail('学期拨款记录');
+          if (grant.allowance === family.termAllowance) sawCurrentAllowance = true;
+          else if (sawCurrentAllowance || grant.allowance !== game.PREVIOUS_ALLOWANCES[family.id]) return fail('学期拨款记录');
+          const reserved = game.openingBudget(grant.openingMoney + grant.allowance);
+          if (!integer(grant.livingCost, 0, 1000000) || !integer(grant.debtPaid, 0, Math.max(0, grant.allowance - reserved.costs.total)) || grant.moneyAfter !== grant.openingMoney + grant.allowance - grant.livingCost - grant.debtPaid) return fail('学期拨款记录');
           if (grant.budget !== undefined) {
             sawBudget = true;
             if (e.version !== 2) return fail('学期预算版本');
             const plan = game.budgetPlan(grant.budget);
             if (!plan || !same(grant.budgetCosts, plan.costs) || grant.livingCost !== plan.costs.total) return fail('学期预算档位');
             if (grant.budgetChosen === true) {
-              if (grant.budgetDelta !== plan.costs.total - RULES.termLivingCost) return fail('学期预算快照');
+              if (grant.budgetDelta !== plan.costs.total - reserved.costs.total) return fail('学期预算快照');
               if (grant.budgetConfig === game.BUDGET_CONFIG_VERSION) {
                 // 当前预算表生成的快照：与配置严格比对，防篡改。
                 if (!same(grant.budgetEffects, plan.effects) || !same(grant.budgetModifiers, plan.modifiers)) return fail('学期预算快照');
@@ -70,7 +75,7 @@
                 if (!object(modifiers) || !Number.isFinite(modifiers.restMultiplier) || modifiers.restMultiplier <= 0 || modifiers.restMultiplier > 3 || !integer(modifiers.dormMood, -10, 10) || !integer(modifiers.dormSocial, -10, 10)) return fail('学期预算快照');
               }
             } else if (grant.budgetChosen === false) {
-              if (!same(grant.budget, game.DEFAULT_BUDGET) || plan.costs.total !== RULES.termLivingCost || !same(grant.budgetEffects, { mood: 0, social: 0, energy: 0, fitness: 0 }) || !same(grant.budgetModifiers, { restMultiplier: 1, dormMood: 0, dormSocial: 0 }) || grant.budgetDelta !== 0) return fail('未确认预算快照');
+              if (!same(grant.budget, reserved.selection) || plan.costs.total !== reserved.costs.total || !same(grant.budgetEffects, { mood: 0, social: 0, energy: 0, fitness: 0 }) || !same(grant.budgetModifiers, { restMultiplier: 1, dormMood: 0, dormSocial: 0 }) || grant.budgetDelta !== 0) return fail('未确认预算快照');
             } else return fail('学期预算确认标记');
           } else if (sawBudget) return fail('学期预算迁移顺序');
           if (grant.term === 1 ? grant.openingMoney !== 0 : grant.openingMoney !== state.courses[grant.term - 2]?.moneyAfter) return fail('结余结转');
@@ -102,7 +107,7 @@
       // 重放需要创建时合法的新昵称，旧档昵称不合新规则时用默认昵称重放（昵称不参与随机数抽取，入学背景不受影响）。
       const replayNickname = game.validateNickname(state.nickname).ok ? state.nickname : '北交同学';
       const initialBackground = game.createGame({ nickname: replayNickname, seed: state.rng.seed }).background;
-      const backgroundReplay = game.replay({ nickname: replayNickname, seed: state.rng.seed, legacyEconomy: !state.economy || state.economy.startTerm > 1, economyStartTerm: state.economy?.startTerm ?? 9, relationshipsInitialized: state.relationships !== undefined, commands: state.history.map((entry) => entry.command) });
+      const backgroundReplay = game.replay({ nickname: replayNickname, economy: state.economy, seed: state.rng.seed, legacyEconomy: !state.economy || state.economy.startTerm > 1, economyStartTerm: state.economy?.startTerm ?? 9, relationshipsInitialized: state.relationships !== undefined, commands: state.history.map((entry) => entry.command) });
       if (state.animalVisits !== undefined || state.history.some(entry => entry.command?.operation === 'interactWithAnimal')) {
         const visits = state.animalVisits;
         const replayed = backgroundReplay.state?.animalVisits;
@@ -284,7 +289,7 @@
         if (command.operation === 'chooseBudget') {
           const grant = state.economy?.grants.find(item => item.term === entry.term);
           const plan = game.budgetPlan(command.id);
-          if (!grant || !plan || grant.budgetChosen !== true || !same(command.id, grant.budget) || !entry.changes || entry.changes.money !== -(plan.costs.total - RULES.termLivingCost)) return fail('学期预算命令');
+          if (!grant || !plan || grant.budgetChosen !== true || !same(command.id, grant.budget) || !entry.changes || entry.changes.money !== -grant.budgetDelta) return fail('学期预算命令');
         }
         for (const brief of [entry.before, entry.after]) if (!object(brief) || !integer(brief.term, 1, 8) || !['playing', 'eventPending', 'examPending', 'summary', 'endingChoice', 'finished', 'ended'].includes(brief.phase) || !integer(brief.time, 0, 12) || !integer(brief.energy, 0, 100) || !integer(brief.money, 0, 1000000) || !attribute(brief.preparation, 0, 100) || !integer(brief.rngCalls, 2, 2010)) return fail('历史状态摘要');
       }
