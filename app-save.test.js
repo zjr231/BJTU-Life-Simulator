@@ -8,8 +8,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const game = require('./game.js');
 const saves = require('./save.js');
-const sms = require('./sms.js');
 const characterScene = require('./character-scene.js');
+const accountServers = new WeakMap();
 
 test('家庭预算在预算页、钱包与成长记录中展示；录取页不重复预算；打开收支不重复拨款', () => {
   const ui = app();
@@ -421,7 +421,7 @@ test('新学期解锁以聚光灯指向行动、养成与南门岗位', () => {
   assert.doesNotMatch(ui.element('#dialogBody').innerHTML, /term-unlocks|本学期新解锁/);
 });
 
-function app(storage = memory(), withSms = false, autoStart = true, withAnimals = false, withPlaythrough = false) {
+function app(storage = memory(), withLogin = false, autoStart = true, withAnimals = false, withPlaythrough = false) {
   const elements = new Map();
   function element(selector) {
     if (!elements.has(selector)) {
@@ -469,13 +469,31 @@ function app(storage = memory(), withSms = false, autoStart = true, withAnimals 
       request: (...args) => (window.reflectionFetch || globals.fetch)(...args) },
     HTMLDialogElement: class { showModal() {} },
     document: { querySelector: element, querySelectorAll: () => [], body: { style: {} }, addEventListener() {} },
-    location: { search: '' }, URLSearchParams, Uint32Array, AbortController,
+    location: { search: '' }, URLSearchParams, Uint32Array, AbortController, AbortSignal,
     setTimeout(callback) { timers.set(++sequence, callback); return sequence; },
     clearTimeout(id) { timers.delete(id); } };
-  if (withSms) globals.CampusSms = sms;
+  if (withLogin) {
+    delete globals.CampusNpcAccount;
+    if (!accountServers.has(storage)) accountServers.set(storage, { users: new Map(), account: null, calls: [] });
+    const server = accountServers.get(storage);
+    globals.fetch = async (url, options) => {
+      const route = url.split('/').at(-1);
+      server.calls.push([options.method, route]);
+      const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'X-BJTU-NPC-Protocol': '2', 'X-BJTU-Auth-Protocol': '1' } });
+      if (route === 'session') return server.account ? reply(200, server.account) : reply(401, { error: '请登录' });
+      if (route === 'logout') { server.account = null; return reply(200, { ok: true }); }
+      const { username, password } = JSON.parse(options.body);
+      if (route === 'register') server.users.set(username, { id: server.users.size + 1, password });
+      const user = server.users.get(username);
+      if (user?.password !== password) return reply(401, { error: '账号或密码错误' });
+      server.account = { id: user.id, username };
+      return reply(200, server.account);
+    };
+  }
   if (withAnimals) globals.CampusAnimals = require('./animals.js');
   if (withPlaythrough) globals.CampusPlaythrough = playthrough;
   const context = vm.createContext(globals);
+  if (withLogin) vm.runInContext(fs.readFileSync(require.resolve('./npc-account.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./app.js'), 'utf8'), context);
   const evaluate = expression => vm.runInContext(expression, context);
   if (autoStart) {
@@ -517,13 +535,14 @@ test('数学题干规范渲染矩阵、积分上下限和上标，并保持转�
   assert.equal(ui.evaluate('mathText(' + JSON.stringify('<script>') + ')'), '&lt;script&gt;');
 });
 
-test('暂不登录偏好刷新后保留，可返回登录，登录和切换账号清除跳过偏好', async () => {
+test('游客偏好刷新后保留，服务端账号注册登录可启用在线对话，切换账号撤销会话', async () => {
   const storage = memory();
   const first = app(storage, true);
   assert.equal(first.evaluate('dialogMode'), 'login');
   first.click('#dialogButtons', { dialogAction: 'loginSkip' });
   assert.equal(first.evaluate('dialogMode'), 'admission');
   assert.equal(storage.getItem('bjtu-life:login:skipped'), '1');
+  assert.equal(first.evaluate('CampusNpcAccount.available(true)'), false);
 
   const reloaded = app(storage, true);
   assert.equal(reloaded.evaluate('loginSkipped'), true);
@@ -534,23 +553,35 @@ test('暂不登录偏好刷新后保留，可返回登录，登录和切换账�
   assert.equal(storage.getItem('bjtu-life:login:skipped'), null);
   assert.equal(app(storage, true).evaluate('dialogMode'), 'login');
 
-  reloaded.click('#dialogButtons', { dialogAction: 'loginSkip' });
-  const sent = await sms.send('13800138000');
-  assert.equal(sent.ok, true);
-  reloaded.element('#phoneInput').value = '13800138000';
-  reloaded.element('#codeInput').value = sent.demoCode;
+  reloaded.click('#dialogButtons', { dialogAction: 'showRegister' });
+  assert.match(reloaded.element('#dialogTitle').textContent, /注册/);
+  reloaded.element('#usernameInput').value = 'test-player';
+  reloaded.element('#passwordInput').value = 'test-password-12';
   await reloaded.evaluate('doLogin()');
   assert.equal(reloaded.evaluate('dialogMode'), 'admission');
   assert.equal(reloaded.evaluate('loginSkipped'), false);
   assert.equal(storage.getItem('bjtu-life:login:skipped'), null);
+  assert.equal(storage.getItem('bjtu-life:login'), null);
+  assert.equal(reloaded.evaluate('CampusNpcAccount.available(true)'), true);
 
   const account = app(storage, true);
-  storage.setItem('bjtu-life:login:skipped', '1');
+  await account.evaluate('CampusNpcAccount.restore()');
+  assert.equal(account.evaluate('currentAccount().username'), 'test-player');
+  assert.equal(account.evaluate('dialogMode'), 'admission');
+  account.click('#dialogButtons', { dialogAction: 'accountMenu' });
   account.click('#dialogButtons', { dialogAction: 'switchAccount' });
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(account.evaluate('dialogMode'), 'login');
   assert.equal(storage.getItem('bjtu-life:login:skipped'), null);
   assert.equal(storage.getItem('bjtu-life:login'), null);
+  assert.equal(account.evaluate('CampusNpcAccount.available(true)'), false);
   assert.equal(app(storage, true).evaluate('dialogMode'), 'login');
+  account.element('#usernameInput').value = 'test-player';
+  account.element('#passwordInput').value = 'test-password-12';
+  await account.evaluate('doLogin()');
+  assert.equal(account.evaluate('currentAccount().username'), 'test-player');
+  assert.equal(account.evaluate('CampusNpcAccount.available(true)'), true);
+  assert.ok(accountServers.get(storage).calls.every(([method, route]) => route !== 'session' || method === 'GET'));
 });
 
 test('保存按钮打开三个栏位，选择空栏位后保存并标记为当前栏位', () => {

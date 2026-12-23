@@ -11,9 +11,14 @@ const eventsPath = '/api/player-events';
 
 const chatPath = '/api/npc-chat';
 const sessionPath = '/api/npc-account/session';
+const registerPath = '/api/npc-account/register';
+const loginPath = '/api/npc-account/login';
+const logoutPath = '/api/npc-account/logout';
 const maxBody = 32 * 1024;
 const cookieName = 'bjtu_npc_session';
 const empty = record({});
+const credentials = record({ username: value => typeof value === 'string', password: value => typeof value === 'string' });
+const accountHeaders = { 'X-BJTU-NPC-Protocol': '2', 'X-BJTU-Auth-Protocol': '1' };
 async function readJson(req, limit = maxBody) {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new Error('类型');
   const chunks = [];
@@ -62,7 +67,7 @@ function createService({ store, playthroughs, events, apiKey, origin, fetchFn = 
     const token = (req.headers.cookie || '').split(';').map(part => part.trim()).find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1) || '';
     const url = req.url;
     if (servePage && !url.startsWith('/api/')) return servePage(req, res);
-    if (![chatPath, sessionPath, playthroughPath, eventsPath].includes(url)) return send(404, { error: '未知接口' });
+    if (![chatPath, sessionPath, registerPath, loginPath, logoutPath, playthroughPath, eventsPath].includes(url)) return send(404, { error: '未知接口' });
     const readSession = url === sessionPath && req.method === 'GET';
     if (!readSession && req.method !== 'POST') return send(405, { error: '请求方式不正确' });
     if (!originUrl && !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host || '')) return send(403, { error: '请配置游戏站点地址' });
@@ -91,19 +96,28 @@ function createService({ store, playthroughs, events, apiKey, origin, fetchFn = 
     if (readSession || url === chatPath) {
       const account = store.identify(token);
       if (account.error) return reject(account);
-      if (readSession) return send(200, account);
+      if (readSession) return send(200, account, accountHeaders);
     }
     let body;
     try { body = await readJson(req); }
     catch (error) { return url === chatPath ? reject(store.invalid(token, ['类型','长度'].includes(error.message) ? error.message : 'JSON')) : send(400, { error: '无效的账号请求' }); }
     if (url === sessionPath) {
       if (!empty(body)) return send(400, { error: '无效的会话请求' });
-      const result = store.guestSession(token, client);
+      const result = store.identify(token);
       if (result.error) return reject(result);
-      return send(200, { id: result.id }, {
-        'X-BJTU-NPC-Protocol': '2',
-        ...(result.token && { 'Set-Cookie': cookie(result.token) })
-      });
+      return send(200, result, accountHeaders);
+    }
+    if (url === registerPath || url === loginPath) {
+      if (!credentials(body)) return send(400, { error: '请输入账号和密码' });
+      const authenticate = url === registerPath ? store.register : store.login;
+      const result = await authenticate(body.username, body.password, client, token);
+      if (result.error) return reject(result);
+      return send(200, { id: result.id, username: result.username }, { ...accountHeaders, 'Set-Cookie': cookie(result.token) });
+    }
+    if (url === logoutPath) {
+      if (!empty(body)) return send(400, { error: '无效的退出请求' });
+      store.logout(token);
+      return send(200, { ok: true }, { ...accountHeaders, 'Set-Cookie': cookie('') });
     }
     if (!validRequest(body)) return reject(store.invalid(token, '字段'));
     if (!apiKey) return send(503, { error: '在线对话尚未配置' });

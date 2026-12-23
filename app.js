@@ -78,15 +78,14 @@ let developerTesting = false;
 let developerPaused = false;
 let developerPauseStarted = 0;
 let developerAnimalOffset = 0;
-const sms = typeof CampusSms !== 'undefined' ? CampusSms : null;
 const npcAccount = typeof CampusNpcAccount !== 'undefined' ? CampusNpcAccount : null;
 function onlineNpcFetch(interactive = false) { return npcAccount?.available(interactive) ? npcAccount.request : null; }
-const LOGIN_KEY = 'bjtu-life:login';
 const LOGIN_SKIP_KEY = 'bjtu-life:login:skipped';
-let loginSession = null;
 let loginSkipped = false;
-let smsCountdown = null;
-try { loginSession = JSON.parse(storage?.getItem(LOGIN_KEY)) || null; } catch (_) {}
+let accountReturn = 'admission', registering = false, accountBusy = false;
+function currentAccount() { return npcAccount?.account?.() || null; }
+// 前端演示登录状态不再作为身份凭证，移除旧版保存在浏览器中的手机号。
+try { storage?.removeItem('bjtu-life:login'); } catch (_) {}
 try { loginSkipped = storage?.getItem(LOGIN_SKIP_KEY) === '1'; } catch (_) {}
 let activeSaveSlot = null;
 let saveTarget = null;
@@ -2804,7 +2803,6 @@ function showDialog(mode, title, body, buttons = [], fullScreen = false) {
   dialog.classList.toggle('is-vn', fullScreen);
   dialog.classList.toggle('library-study-dialog', mode === 'libraryStudy' || mode === 'libraryStudyResult');
   dialogMode = mode;
-  stopSmsCountdown();
   dialog.classList.toggle('event-dialog', mode === 'event');
   const onboarding = ['login', 'admission', 'enrollment', 'budget', 'courseSelection'].includes(mode);
   const menuDialog = onboarding || ['save', 'load', 'confirmSave', 'background', 'confirmExam', 'confirm', 'restart', 'returnHome', 'tutorial', 'wallet', 'history'].includes(mode);
@@ -3330,73 +3328,77 @@ function showNextTermUnlockCoach() {
 }
 
 function showAdmission() {
-  if (!loginSession && !loginSkipped) {
-    if (!sms) loginSkipped = true;
-    else { showLogin(); return; }
+  const account = currentAccount();
+  if (!account && !loginSkipped) {
+    if (!npcAccount?.login) loginSkipped = true;
+    else { accountReturn = 'admission'; showLogin(); return; }
   }
-  const accountButtons = sms
-    ? [{ id: loginSession ? 'switchAccount' : 'loginPrompt', text: loginSession ? '切换账号' : '手机登录', secondary: true }]
+  const accountButtons = npcAccount?.login
+    ? [{ id: account ? 'accountMenu' : 'loginPrompt', text: account ? '账号管理' : '账号登录', secondary: true }]
     : [];
-  showDialog('admission', '你好，北交', '<p>八个学期，从拖着行李箱进校门开始。学习、社团、项目、实习、生活费，每一项都得你自己拿主意。</p>' + (loginSession ? '<p class="dialog-note">已登录：<b>' + h(loginSession.phone) + '</b>' + (loginSession.nickname ? ' · ' + h(loginSession.nickname) : '') + '</p>' : '') + '<form id="admissionForm"><label for="nicknameInput">你的昵称</label><input id="nicknameInput" name="nickname" maxlength="24" placeholder="2～12 个字符，汉字/字母/数字，不能全是数字" autocomplete="off" required>' + (debug ? '<label for="seedInput">测试随机种子</label><input id="seedInput" maxlength="64" value="mvp-test">' : '') + '<p id="admissionError" class="action-reason" role="alert"></p><button type="submit">开始新生活</button></form>', accountButtons);
+  showDialog('admission', '你好，北交', '<p>八个学期，从拖着行李箱进校门开始。学习、社团、项目、实习、生活费，每一项都得你自己拿主意。</p><p class="dialog-note">' + (account ? '已登录：<b>' + h(account.username) + '</b> · 可使用在线 NPC 对话' : '游客模式 · 使用本地 NPC 台词') + '</p><form id="admissionForm"><label for="nicknameInput">你的昵称</label><input id="nicknameInput" name="nickname" maxlength="24" placeholder="2～12 个字符，汉字/字母/数字，不能全是数字" autocomplete="off" required>' + (debug ? '<label for="seedInput">测试随机种子</label><input id="seedInput" maxlength="64" value="mvp-test">' : '') + '<p id="admissionError" class="action-reason" role="alert"></p><button type="submit">开始新生活</button></form>', accountButtons);
 }
-function showLogin() {
-  stopSmsCountdown();
-  showDialog('login', '手机验证码登录', '<form id="loginForm"><label for="phoneInput">手机号</label><input id="phoneInput" name="phone" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="tel" required><label for="codeInput">验证码</label><div class="login-row"><input id="codeInput" name="code" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code" required><button type="button" class="utility-button" id="smsSendButton">获取验证码</button></div><p id="loginError" class="action-reason" role="alert"></p><button type="submit">登录</button></form>', [{ id: 'loginSkip', text: '暂不登录，直接入学', secondary: true }]);
+function setLoginSkipped(skipped) {
+  loginSkipped = skipped;
+  try { if (skipped) storage?.setItem(LOGIN_SKIP_KEY, '1'); else storage?.removeItem(LOGIN_SKIP_KEY); } catch (_) {}
 }
-async function requestSmsCode() {
-  const phone = $('#phoneInput').value.trim();
-  const checked = sms.validatePhone(phone);
-  if (!checked.ok) { $('#loginError').textContent = checked.reason; audio?.play('deny'); return; }
-  const result = await sms.send(phone);
-  if (!result.ok) { $('#loginError').textContent = result.reason; audio?.play('deny'); return; }
-  $('#loginError').textContent = '';
-  showToast(result.demoCode ? '演示模式：验证码 ' + result.demoCode + '（接入短信通道后发送到手机）' : '验证码已发送，请注意查收');
-  audio?.play('info');
-  startSmsCountdown(result.resendAfter || 60);
+function renderAccountButtons() {
+  const text = currentAccount() ? '账号管理' : '账号登录';
+  for (const id of ['#startAccountButton', '#accountButton']) { const button = $(id); if (button) button.textContent = text; }
+}
+function finishAccountFlow() {
+  renderAccountButtons();
+  if (accountReturn === 'admission') showAdmission();
+  else if (accountReturn === 'start') showStartMenu();
+  else resumePhase();
+}
+function showAccountMenu(target = 'admission') {
+  accountReturn = target;
+  const account = currentAccount();
+  if (!account) { showLogin(); return; }
+  showDialog('login', '账号管理', '<p class="dialog-note">已登录：<b>' + h(account.username) + '</b> · 具备在线 NPC 对话权限</p><p id="loginError" class="action-reason" role="alert"></p>',
+    [{ id: 'accountBack', text: '返回' }, { id: 'switchAccount', text: '切换账号', secondary: true }, { id: 'logoutAccount', text: '退出登录', secondary: true }]);
+}
+function showLogin(register = false) {
+  registering = register;
+  showDialog('login', register ? '注册账号' : '账号登录', '<p>登录账号后可使用在线 NPC 对话，游客可继续游玩并使用本地台词。</p><form id="loginForm"><label for="usernameInput">账号</label><input id="usernameInput" name="username" minlength="3" maxlength="32" placeholder="字母、数字、. _ -" autocomplete="username" required><label for="passwordInput">密码</label><input id="passwordInput" name="password" type="password" minlength="12" maxlength="128" placeholder="至少 12 个字符" autocomplete="' + (register ? 'new-password' : 'current-password') + '" required><p id="loginError" class="action-reason" role="alert"></p><button id="loginSubmitButton" type="submit">' + (register ? '注册并登录' : '登录') + '</button></form>', [{ id: register ? 'showLogin' : 'showRegister', text: register ? '已有账号，去登录' : '没有账号，去注册', secondary: true }, { id: 'loginSkip', text: accountReturn === 'admission' ? '游客入学' : '继续游客模式', secondary: true }]);
 }
 async function doLogin() {
-  const phone = $('#phoneInput').value.trim();
-  const code = $('#codeInput').value.trim();
-  const checked = sms.validatePhone(phone);
-  if (!checked.ok) { $('#loginError').textContent = checked.reason; return; }
-  const result = sms.verify(phone, code);
-  if (!result.ok) { $('#loginError').textContent = result.reason; audio?.play('deny'); return; }
-  loginSession = { phone, nickname: '', at: Date.now() };
-  loginSkipped = false;
-  try {
-    storage?.setItem(LOGIN_KEY, JSON.stringify(loginSession));
-    storage?.removeItem(LOGIN_SKIP_KEY);
-  } catch (_) {}
-  stopSmsCountdown();
-  audio?.play('success');
-  showToast('登录成功');
-  showAdmission();
-}
-function startSmsCountdown(seconds) {
-  stopSmsCountdown();
-  const button = $('#smsSendButton');
-  if (!button || typeof setInterval !== 'function') return;
-  let remaining = seconds;
-  button.disabled = true;
-  button.textContent = '重新获取(' + remaining + 's)';
-  smsCountdown = setInterval(() => {
-    remaining -= 1;
-    if (remaining <= 0) stopSmsCountdown();
-    else button.textContent = '重新获取(' + remaining + 's)';
-  }, 1000);
-}
-function stopSmsCountdown() {
-  if (smsCountdown !== null) {
-    if (typeof clearInterval === 'function') clearInterval(smsCountdown);
-    smsCountdown = null;
+  if (accountBusy || !npcAccount?.login) return;
+  const username = $('#usernameInput').value.trim(), password = $('#passwordInput').value;
+  const error = $('#loginError'), button = $('#loginSubmitButton');
+  if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username) || password.length < 12 || password.length > 128) {
+    error.textContent = '账号须为 3～32 位字母、数字、点、下划线或连字符，密码须为 12～128 个字符';
+    return;
   }
-  const button = $('#smsSendButton');
-  if (button) { button.disabled = false; button.textContent = '获取验证码'; }
+  accountBusy = true;
+  button.disabled = true;
+  const register = registering;
+  try {
+    const result = await (register ? npcAccount.register(username, password) : npcAccount.login(username, password));
+    if (!result.ok) { error.textContent = result.error; audio?.play('deny'); return; }
+    setLoginSkipped(false);
+    audio?.play('success');
+    showToast(register ? '注册成功，已登录' : '登录成功');
+    finishAccountFlow();
+  } finally { accountBusy = false; button.disabled = false; }
+}
+async function logoutAccount(switching = false) {
+  if (accountBusy) return;
+  accountBusy = true;
+  try {
+    const result = await npcAccount.logout();
+    if (!result.ok) { $('#loginError').textContent = result.error; return; }
+    cancelZhouRequest();
+    resetNpcSummaryJobs();
+    setLoginSkipped(!switching);
+    renderAccountButtons();
+    if (switching) showLogin(); else finishAccountFlow();
+  } finally { accountBusy = false; }
 }
 function startGame() {
   const checked = game.validateNickname($('#nicknameInput').value);
   if (!checked.ok) { $('#admissionError').textContent = checked.reason; return; }
-  if (loginSession) { loginSession.nickname = checked.value; try { storage?.setItem(LOGIN_KEY, JSON.stringify(loginSession)); } catch (_) {} }
   const seed = debug ? $('#seedInput').value : (window.crypto?.getRandomValues ? String(window.crypto.getRandomValues(new Uint32Array(1))[0]) : String(Date.now()));
   try { state = game.createGame({ nickname: checked.value, seed }); } catch (error) { $('#admissionError').textContent = error.message; return; }
   if (!developerTesting) runId = playthroughs?.newId() || null;
@@ -4452,7 +4454,6 @@ $('#dialogBody').addEventListener('click', (event) => {
     if (result) { if (type === 'presentation') showEvent(); else showRelationshipResult(result.entry); }
     return;
   }
-  if (button.id === 'smsSendButton') { requestSmsCode(); return; }
   if (dialogMode === 'exam' && state?.phase === 'examPending') {
     if (button.dataset.examQuestion !== undefined) { focusExamQuestion(Number(button.dataset.examQuestion)); return; }
     if (button.dataset.examMissing) { focusExamQuestion(state.exam.questions.findIndex((_, index) => state.exam.answers[index] === undefined || state.exam.answers[index] === null)); return; }
@@ -4546,17 +4547,19 @@ $('#dialogButtons').addEventListener('click', (event) => {
   else if (id === 'basketballContinue' && dialogMode === 'basketballResult') { acknowledgedResultRevision = state.revision; resumePhase(); }
   else if (id === 'startMenu') showStartMenu();
   else if (id === 'admission') showAdmission();
-  else if (id === 'loginPrompt') { loginSkipped = false; try { storage?.removeItem(LOGIN_SKIP_KEY); } catch (_) {} showLogin(); }
-  else if (id === 'switchAccount') {
-    loginSession = null;
-    loginSkipped = false;
-    try { storage?.removeItem(LOGIN_KEY); storage?.removeItem(LOGIN_SKIP_KEY); } catch (_) {}
-    showLogin();
-  }
+  else if (id === 'loginPrompt') { accountReturn = 'admission'; setLoginSkipped(false); showLogin(); }
+  else if (id === 'accountMenu') showAccountMenu('admission');
+  else if (id === 'accountBack' && !accountBusy) finishAccountFlow();
+  else if (id === 'showLogin' && !accountBusy) showLogin();
+  else if (id === 'showRegister' && !accountBusy) showLogin(true);
+  else if (id === 'switchAccount') logoutAccount(true);
+  else if (id === 'logoutAccount') logoutAccount();
   else if (id === 'loginSkip') {
-    loginSkipped = true;
-    try { storage?.setItem(LOGIN_SKIP_KEY, '1'); } catch (_) {}
-    showAdmission();
+    if (accountBusy) return;
+    if (currentAccount()) { logoutAccount(); return; }
+    npcAccount?.enterGuest?.();
+    setLoginSkipped(true);
+    finishAccountFlow();
   }
   else if (id === 'confirmSave' && dialogMode === 'confirmSave' && saveTarget !== null) finishSave(saveTarget);
   else if (id === 'backToSave') showSave();
@@ -4935,6 +4938,8 @@ $('#startResetTips')?.addEventListener('click', () => {
   maybeShowStartCoach(true);
 });
 $('#startSettingsBack')?.addEventListener('click', toggleStartSettings);
+$('#startAccountButton')?.addEventListener('click', () => showAccountMenu('start'));
+$('#accountButton')?.addEventListener('click', () => { closePanel(); showAccountMenu('game'); });
 $('#feedbackButton')?.addEventListener('click', () => { closePanel(); openFeedbackDialog('settings'); });
 $('#exitGameButton')?.addEventListener('click', () => { closePanel(); requestExitGame(); });
 $('#endTermQuick')?.addEventListener('click', () => { finishCoach('semester-end'); requestEndTerm(); });
@@ -4981,6 +4986,11 @@ if (typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototy
   $('.game-shell').innerHTML = '<div class="browser-notice"><h2>请使用较新的浏览器打开</h2><p>本游戏需要支持弹窗等现代网页特性的浏览器。请升级微信或浏览器，或用系统浏览器打开本地址。</p><p class="browser-notice-url">https://zjr231.github.io/BJTU-Life-Simulator/</p></div>';
 } else {
   showStartMenu();
+  renderAccountButtons();
+  if (!loginSkipped) npcAccount?.restore?.().then(() => {
+    renderAccountButtons();
+    if (currentAccount() && dialogMode === 'login' && accountReturn === 'admission' && !accountBusy) showAdmission();
+  });
 }
 
 if (typeof CampusDeveloperPanel !== 'undefined') {

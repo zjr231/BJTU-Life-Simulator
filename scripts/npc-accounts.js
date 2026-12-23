@@ -1,17 +1,24 @@
 'use strict';
 const { DatabaseSync } = require('node:sqlite');
-const { createHash, randomBytes } = require('node:crypto');
+const { createHash, randomBytes, scrypt, timingSafeEqual } = require('node:crypto');
 const { mkdirSync } = require('node:fs');
 const path = require('node:path');
+const { promisify } = require('node:util');
 
 const minute = 60000, day = 1440 * minute;
 const callsPerMinute = 5, saturatedMinutesForBan = 15;
 const sessionAge = 30 * day;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const denied = (status, error) => ({ status, error });
-const unsigned = () => denied(401, '对话会话已过期');
+const unsigned = () => denied(401, '请登录账号后使用在线对话');
 const blocked = () => denied(403, '这个账号的在线对话已暂停');
 const limited = () => denied(429, '在线对话额度已用完，请稍后再试');
+const invalidCredentials = () => denied(401, '账号或密码错误');
+const derivePassword = promisify(scrypt);
+const passwordOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
+const dummySalt = randomBytes(16).toString('hex');
+const validUsername = value => typeof value === 'string' && /^[a-zA-Z0-9._-]{3,32}$/.test(value);
+const validPassword = value => typeof value === 'string' && value.length >= 12 && value.length <= 128;
 
 function openAccounts(file, clock = Date.now) {
   if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -21,6 +28,7 @@ function openAccounts(file, clock = Date.now) {
     PRAGMA journal_mode=WAL;
     PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, banned_until INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS user_credentials(account INTEGER PRIMARY KEY REFERENCES accounts(id), username TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS usage(account INTEGER NOT NULL REFERENCES accounts(id), at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS usage_time ON usage(at);
@@ -29,6 +37,7 @@ function openAccounts(file, clock = Date.now) {
     CREATE INDEX IF NOT EXISTS audit_account ON audit(account, at);
     CREATE TABLE IF NOT EXISTS auth_attempts(client TEXT NOT NULL, action TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS auth_time ON auth_attempts(at);
+    CREATE INDEX IF NOT EXISTS auth_client_action ON auth_attempts(client, action, at);
   `);
   const query = sql => db.prepare(sql);
   function transaction(action) {
@@ -39,26 +48,68 @@ function openAccounts(file, clock = Date.now) {
   function log(id, reason) { query('INSERT INTO audit VALUES(?,?,?)').run(id, clock(), reason); }
   function identify(token) {
     if (!token) return unsigned();
-    const row = query('SELECT a.id,a.banned_until FROM sessions s JOIN accounts a ON s.account=a.id WHERE token=? AND expires>?').get(hash(token), clock());
+    // Existing anonymous accounts have no registered credentials and cannot authorize model calls.
+    const row = query('SELECT a.id,a.banned_until,c.username FROM sessions s JOIN accounts a ON s.account=a.id JOIN user_credentials c ON c.account=a.id WHERE token=? AND expires>?').get(hash(token), clock());
     if (!row) return unsigned();
-    return row.banned_until > clock() ? blocked() : { id: row.id };
+    return row.banned_until > clock() ? blocked() : { id: row.id, username: row.username };
   }
-  function guestSession(token, client) {
+  function authAttempt(client, username, register) {
     return transaction(() => {
-      const current = identify(token);
-      if (current.status !== 401) return current;
       const now = clock(), key = hash(client);
       query('DELETE FROM auth_attempts WHERE at <= ?').run(now - day);
-      query('DELETE FROM sessions WHERE expires <= ?').run(now);
-      const hits = query("SELECT count(*) AS n FROM auth_attempts WHERE client=? AND action='register' AND at>?").get(key, now - 10 * minute).n;
-      if (hits >= 30) return denied(429, '新建对话身份过于频繁，请稍后再试');
-      query("INSERT INTO auth_attempts VALUES(?,'register',?)").run(key, now);
-      // Keep the original account schema and IDs so existing sessions, bans and usage remain valid.
-      const id = Number(query('INSERT INTO accounts(code_hash) VALUES(lower(hex(randomblob(32))))').run().lastInsertRowid);
-      const fresh = randomBytes(32).toString('hex');
-      query('INSERT INTO sessions VALUES(?,?,?)').run(hash(fresh), id, now + sessionAge);
-      return { id, token: fresh };
+      const count = (clientKey, action, since) => query('SELECT count(*) AS n FROM auth_attempts WHERE client=? AND action=? AND at>?').get(clientKey, action, since).n;
+      const add = (clientKey, action) => query('INSERT INTO auth_attempts VALUES(?,?,?)').run(clientKey, action, now);
+      if (register) {
+        if (count(key, 'user-register', now - 10 * minute) >= 5 || count(key, 'user-register', now - day) >= 30) return denied(429, '注册过于频繁，请稍后再试');
+        add(key, 'user-register');
+      } else {
+        const userKey = hash(username);
+        if (count(key, 'login-ip', now - 10 * minute) >= 30 || count(userKey, 'login-user', now - 10 * minute) >= 10) return denied(429, '登录尝试过于频繁，请稍后再试');
+        add(key, 'login-ip');
+        add(userKey, 'login-user');
+      }
+      return null;
     });
+  }
+  function issueSession(id, username, previousToken) {
+    const now = clock();
+    query('DELETE FROM sessions WHERE expires <= ?').run(now);
+    if (previousToken) query('DELETE FROM sessions WHERE token=?').run(hash(previousToken));
+    const token = randomBytes(32).toString('hex');
+    query('INSERT INTO sessions VALUES(?,?,?)').run(hash(token), id, now + sessionAge);
+    return { id, username, token };
+  }
+  async function register(username, password, client, previousToken = '') {
+    if (!validUsername(username) || !validPassword(password)) return denied(400, '账号须为 3～32 位字母、数字、点、下划线或连字符，密码须为 12～128 个字符');
+    username = username.toLowerCase();
+    const limit = authAttempt(client, username, true);
+    if (limit) return limit;
+    const salt = randomBytes(16).toString('hex');
+    const passwordHash = (await derivePassword(password, salt, 32, passwordOptions)).toString('hex');
+    return transaction(() => {
+      if (query('SELECT 1 FROM user_credentials WHERE username=?').get(username)) return denied(409, '账号已存在');
+      const id = Number(query('INSERT INTO accounts(code_hash) VALUES(lower(hex(randomblob(32))))').run().lastInsertRowid);
+      query('INSERT INTO user_credentials VALUES(?,?,?,?)').run(id, username, salt, passwordHash);
+      return issueSession(id, username, previousToken);
+    });
+  }
+  async function login(username, password, client, previousToken = '') {
+    if (!validUsername(username) || !validPassword(password)) return invalidCredentials();
+    username = username.toLowerCase();
+    const limit = authAttempt(client, username, false);
+    if (limit) return limit;
+    const row = query('SELECT c.account,c.salt,c.password_hash FROM user_credentials c WHERE username=?').get(username);
+    const candidate = await derivePassword(password, row?.salt || dummySalt, 32, passwordOptions);
+    if (!timingSafeEqual(candidate, row ? Buffer.from(row.password_hash, 'hex') : Buffer.alloc(32)) || !row) return invalidCredentials();
+    return transaction(() => {
+      const account = query('SELECT banned_until FROM accounts WHERE id=?').get(row.account);
+      if (account.banned_until > clock()) return blocked();
+      query("DELETE FROM auth_attempts WHERE client=? AND action='login-user'").run(hash(username));
+      return issueSession(row.account, username, previousToken);
+    });
+  }
+  function logout(token) {
+    if (token) query('DELETE FROM sessions WHERE token=?').run(hash(token));
   }
   function moderate(id, ban) {
     const changed = query('UPDATE accounts SET banned_until=? WHERE id=?').run(ban ? Number.MAX_SAFE_INTEGER : 0, id).changes;
@@ -104,9 +155,9 @@ function openAccounts(file, clock = Date.now) {
       return account;
     });
   }
-  return { guestSession, identify, invalid, reserve,
+  return { register, login, logout, identify, invalid, reserve,
     moderate: (id, ban) => transaction(() => moderate(id, ban)),
-    accounts: () => query('SELECT id,banned_until FROM accounts ORDER BY id').all(),
+    accounts: () => query('SELECT a.id,c.username,a.banned_until FROM accounts a LEFT JOIN user_credentials c ON c.account=a.id ORDER BY a.id').all(),
     records: id => query('SELECT account,at,reason FROM audit WHERE account=? ORDER BY rowid DESC LIMIT 100').all(id),
     close: () => db.close()
   };

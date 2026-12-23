@@ -1,6 +1,6 @@
 # NPC 在线对话接入说明
 
-周宁、陈老师、林夏和余知微共用本站 `/api/npc-chat`。玩家首次主动聊天时，浏览器自动向本站领取或复用对话会话，随后发送消息。会话由 HttpOnly Cookie 保存 30 天。已有有效会话沿用原身份、额度和暂停状态。首次发言前的相遇剧情使用本地台词。
+周宁、陈老师、林夏和余知微共用本站 `/api/npc-chat`。只有在本站注册或登录成功的账号才能使用在线 NPC 对话。服务器签发有效期为 30 天的 HttpOnly Session Cookie。同一账号的多个会话共用调用额度与封禁状态。游客无需申请会话，可继续游玩、保存进度并使用本地 NPC 台词。
 
 ## 已部署站点填写或更换密钥
 
@@ -17,7 +17,7 @@ sudo systemctl restart bjtu-npc
 systemctl is-active bjtu-npc
 ```
 
-看到 `active` 后，刷新游戏并给已认识的人物发一条消息。在浏览器开发者工具的「网络」面板中，确认 `POST /api/npc-account/session` 返回 `200`，响应头含 `X-BJTU-NPC-Protocol: 2`。再确认 `POST /api/npc-chat` 返回 `200`，响应包含 `reply`。这样可以确认真实模型调用已接通。密钥只保存在服务器上，前端、部署包和 Git 提交均无需更新。[DeepSeek 密钥管理](https://platform.deepseek.com/api_keys)
+看到 `active` 后，刷新游戏并注册或登录账号。在浏览器开发者工具的「网络」面板中，确认 `POST /api/npc-account/register` 或 `POST /api/npc-account/login` 返回 `200`，响应头含 `X-BJTU-NPC-Protocol: 2` 与 `X-BJTU-Auth-Protocol: 1`。再给已认识的人物发一条消息，确认 `POST /api/npc-chat` 返回 `200`，响应包含 `reply`。密钥只保存在服务器上，前端、部署包和 Git 提交均无需更新。[DeepSeek 密钥管理](https://platform.deepseek.com/api_keys)
 
 同一个文件只保存服务端配置。匿名统计不再读取 IP 或任何密钥，`BJTU_EVENT_IP_KEY` 已停用；修改任一变量后重启 `bjtu-npc`，细节见[匿名行为统计与隐私说明](匿名行为统计与隐私说明.md)。
 
@@ -25,7 +25,7 @@ systemctl is-active bjtu-npc
 
 当前 ECS 站点可直接使用公网 IPv4 的 HTTPS 地址。安全组需要允许 TCP 443 供玩家访问，并保留 TCP 80 供证书签发、续期和旧链接跳转。游戏页面、聊天和存档请求都应使用 HTTPS。
 
-首次切换时，管理员在 root 终端运行 `python3 scripts/enable-game-https.py prepare 公网IPv4`。脚本通过 Certbot 的官方 Snap 安装包申请短期 IP 证书，相应命令会接受 Let’s Encrypt 的订户协议。从服务器外部访问 `https://公网IPv4/.well-known/bjtu-https-ready`，确认证书受信任且返回 `bjtu-https-ready`，再运行 `python3 scripts/enable-game-https.py enable 公网IPv4`。切换会撤销旧 NPC 会话，玩家下次聊天自动获得仅通过 HTTPS 发送的新会话。服务器数据库里的游戏存档和反馈保留。浏览器将 HTTP 与 HTTPS 的本地存储分开，已有 HTTP 存档栏位不会自动出现在新地址。
+首次切换时，管理员在 root 终端运行 `python3 scripts/enable-game-https.py prepare 公网IPv4`。脚本通过 Certbot 的官方 Snap 安装包申请短期 IP 证书，相应命令会接受 Let’s Encrypt 的订户协议。从服务器外部访问 `https://公网IPv4/.well-known/bjtu-https-ready`，确认证书受信任且返回 `bjtu-https-ready`，再运行 `python3 scripts/enable-game-https.py enable 公网IPv4`。切换会撤销旧 NPC 会话，玩家需重新登录才能获得仅通过 HTTPS 发送的新会话。服务器数据库里的游戏存档和反馈保留。浏览器将 HTTP 与 HTTPS 的本地存储分开，已有 HTTP 存档栏位不会自动出现在新地址。
 
 自动续证定时器为 `snap.certbot.renew.timer`。证书更新后，部署钩子会检查并重新加载 Nginx。管理员可用以下命令查看计划并演练续证。
 
@@ -40,11 +40,25 @@ systemctl list-timers snap.certbot.renew.timer
 sudo bash ./install-npc-service.sh https://game.example.com
 ```
 
-脚本更新现有的 `/etc/nginx/sites-available/bjtu-life`，由 Nginx 把 `/api/npc-` 开头的请求转发到本机 `127.0.0.1:8787`。安装后，空浏览器的 `GET /api/npc-account/session` 返回 `401`。首次聊天自动向这个地址发送内容为 `{}` 的 POST，成功时返回 `200` 并设置会话 Cookie，再调用 `/api/npc-chat`。纯静态站点可使用本地台词。
+脚本更新现有的 `/etc/nginx/sites-available/bjtu-life`，由 Nginx 把 `/api/npc-` 开头的请求转发到本机 `127.0.0.1:8787`。安装过程验证匿名 `GET` 和 `POST /api/npc-account/session`、匿名 `POST /api/npc-chat` 均返回 `401`。纯静态站点可使用本地台词。
 
-从原地图版升级时，使用同一版本的 `site/` 和 `service/`。如果先替换页面，合并版会提示「站点的对话服务尚未更新」，并在有本地台词时继续对话。旧服务会把新版聊天格式计为无效请求，三次会暂停账号 15 分钟。服务正常升级后，若账号仍在暂停期，可等暂停结束或由管理员按下文用 `unban` 恢复。
+升级时使用同一版本的 `site/` 和 `service/`。新页面先检查账号协议版本，旧服务无法启用在线对话。原 `accounts`、`sessions`、`usage`、`audit` 数据保留，新增 `user_credentials` 表。旧游客账号没有注册凭证，旧 Session 无法通过在线对话鉴权，需要玩家重新注册账号。前端演示手机号登录状态会自动清理，旧游戏存档可继续使用。
 
-从旧云函数迁移时，在云服务控制台关闭旧 HTTP 触发器的匿名访问，或停用旧入口。推送 Git 分支只更新仓库，云平台上的触发器需要单独更改。旧函数重新部署仓库内的停用处理程序后会返回 `410`。
+在阿里云函数计算控制台停用旧版 DeepSeek 中转函数的公开 HTTP 触发器，或重新部署仓库 `scripts/deepseek-relay.js` 中已停用的处理程序（返回 `410`）。发布前使用不含真实对话的空 POST 请求核验旧公网地址已拒绝访问。单独更新本仓库和 ECS 游戏站点不会停用云函数。
+
+## 注册、登录与会话
+
+账号格式为 3～32 位英文字母、数字、点、下划线或连字符，大小写不敏感。密码为 12～128 个字符，服务器使用随机盐与 scrypt 哈希保存。同一来源 IP 每 10 分钟最多提交五次注册，任意滚动 24 小时最多 30 次注册。登录每 10 分钟最多尝试 30 次（来源 IP）及连续 10 次失败（账号，跨来源，成功登录后清除该账号尝试记录）。
+
+| 接口 | 方法 | 请求体及用途 |
+| --- | --- | --- |
+| `/api/npc-account/register` | POST | `{username, password}`，注册并登录 |
+| `/api/npc-account/login` | POST | `{username, password}`，验证账号并签发新 Session |
+| `/api/npc-account/session` | GET 或 POST | GET 无请求体，POST 仅 `{}`，查询已有会话 |
+| `/api/npc-account/logout` | POST | `{}`，删除当前服务端会话并清除 Cookie |
+| `/api/npc-chat` | POST | 持有效注册账号会话才能调用 |
+
+注册与登录均返回账号编号和账号名，会话随机令牌仅通过 Cookie 返回。玩家账号密码及会话凭证不进入存档或匿名行为统计。开放注册允许持合法注册账号的客户独立构造请求，仍需通过调用额度与封禁检查。注册和登录节流用于降低批量申请及猜测凭证的风险。
 
 ## 配额与账号管理
 
@@ -52,13 +66,14 @@ sudo bash ./install-npc-service.sh https://game.example.com
 
 反滥用检查按钟表分钟分组。一个账号连续 15 个分钟各使用满 5 次时，第 15 个分钟的第 5 次调用照常处理，随后的在线对话请求返回 `403`。封禁从达到条件时起持续 24 小时。遇到未用满的分钟，连续计数中断。封禁记录保存在 SQLite，可通过现有管理员命令解封。
 
-同一来源 IP 每 10 分钟最多创建 30 个新身份，复用有效会话不占创建次数。清除站点 Cookie 或换浏览器会建立新身份。每个身份在 10 分钟内累计 3 次格式错误会暂停 15 分钟。账号被暂停、额度用完或服务未配置时，游戏使用本地台词。过期会话自动续建。在线会话建立后，若回复格式异常或连接中断，游戏会按现有次数和时限重试。仍未收到有效回复时，四位固定人物都会保留草稿和当前对话，提示玩家重发。主要响应如下。
+清除站点 Cookie 或换浏览器后需重新登录原账号，仍沿用原调用额度与封禁记录。每个账号在 10 分钟内累计 3 次格式错误会暂停 15 分钟。游客、账号被暂停、额度用完或服务未配置时，游戏使用本地台词。在线会话建立后，若回复格式异常或连接中断，游戏会按现有次数和时限重试。仍未收到有效回复时，四位固定人物都会保留草稿和当前对话，提示玩家重发。主要响应如下。
 
 | 状态码 | 含义 |
 | --- | --- |
-| `401` | 会话缺失或过期，浏览器会自动建立会话 |
+| `401` | 登录凭证错误，或在线对话缺少有效注册账号会话 |
 | `403` | 账号已暂停，或请求来源与游戏站点不符 |
-| `429` | 当前额度已用完 |
+| `409` | 注册账号名已存在 |
+| `429` | 注册、登录或模型调用超过额度 |
 | `503` | 服务端尚未配置密钥 |
 
 安装脚本使用 `/var/lib/bjtu-npc/accounts.sqlite` 保存账号、会话、额度和违规记录。管理员可在服务器上查看账号列表。

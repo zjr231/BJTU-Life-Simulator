@@ -142,6 +142,9 @@ local_api=http://127.0.0.1:8787
 # The empty object checks validation without inserting test records.
 probe=(--header 'Content-Type: application/json' --data '{}')
 wait_for_http 'Account service' 401 "$local_api/api/npc-account/session"
+wait_for_http 'Anonymous session rejection' 401 "${probe[@]}" "$local_api/api/npc-account/session"
+wait_for_http 'Account registration service' 400 "${probe[@]}" "$local_api/api/npc-account/register"
+wait_for_http 'Unauthenticated chat rejection' 401 "${probe[@]}" "$local_api/api/npc-chat"
 wait_for_http 'Save service' 400 "${probe[@]}" "$local_api/api/playthroughs"
 "$api_release/node" - /var/lib/bjtu-npc/playthroughs.sqlite <<'JS'
 const { DatabaseSync } = require('node:sqlite');
@@ -156,8 +159,10 @@ proxy=(--resolve "$host_port:127.0.0.1")
 systemctl reload nginx
 # Nginx can report a successful reload while old workers still serve the previous routes.
 wait_for_http 'Account route' 401 "${proxy[@]}" "$origin/api/npc-account/session"
-# Exercise guest session routing without creating an identity or spending model quota.
-wait_for_http 'Guest session route' 400 "${proxy[@]}" --header 'Content-Type: application/json' --data 'null' "$origin/api/npc-account/session"
+# Confirm that neither an anonymous session request nor a direct chat can consume model quota.
+wait_for_http 'Anonymous session route' 401 "${proxy[@]}" "${probe[@]}" "$origin/api/npc-account/session"
+wait_for_http 'Account registration route' 400 "${proxy[@]}" "${probe[@]}" "$origin/api/npc-account/register"
+wait_for_http 'Unauthenticated chat route' 401 "${proxy[@]}" "${probe[@]}" "$origin/api/npc-chat"
 wait_for_http 'Save route' 400 "${proxy[@]}" "${probe[@]}" "$origin/api/playthroughs"
 wait_for_http 'Event route' 400 "${proxy[@]}" "${probe[@]}" "$origin/api/player-events"
 ln -sfnT "$web_release" "$site/current"

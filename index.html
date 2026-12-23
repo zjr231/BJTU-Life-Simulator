@@ -42,6 +42,7 @@
         <button type="button" class="utility-button" id="startMotionButton">动画效果:开</button>
         <button type="button" class="utility-button" id="startHelpButton">玩法说明</button>
         <button type="button" class="utility-button" id="startResetTips">重置新手提示</button>
+        <button type="button" class="utility-button" id="startAccountButton">账号登录</button>
         <button type="button" class="utility-button" id="startSettingsBack">返回</button>
       </section>
       <p class="start-status" id="startStatus" role="status"></p>
@@ -335,6 +336,7 @@
             <button class="utility-button" id="motionButton" type="button" aria-pressed="false">动画效果:开</button>
             <button class="utility-button" id="hotspotButton" type="button" aria-pressed="false">热点提示:开</button>
             <button class="utility-button" id="resetAvatarButton" type="button">恢复默认头像</button>
+            <button class="utility-button" id="accountButton" type="button">账号登录</button>
             <button class="utility-button" id="feedbackButton" type="button">反馈与建议</button>
             <button class="utility-button" id="helpButton" type="button">玩法说明</button>
             <button class="utility-button" id="homeButton" type="button">返回主菜单</button>
@@ -442,16 +444,16 @@
       <div class="cat-archive-content" id="catArchiveContent"></div>
     </dialog>
 
-    <dialog class="term-dialog" id="termDialog" aria-labelledby="dialogTitle">
-      <div class="dialog-kicker">北交人生 · 学期回顾</div>
-      <button type="button" class="dialog-save utility-button" id="dialogSave" hidden>保存当前进度</button>
-      <h2 id="dialogTitle" tabindex="-1"></h2>
-      <div id="dialogBody"></div>
-      <p id="dialogNotice" role="status" aria-live="polite"></p>
-      <div class="dialog-buttons" id="dialogButtons"></div>
-    </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </main>
+  <dialog class="term-dialog" id="termDialog" aria-labelledby="dialogTitle">
+    <div class="dialog-kicker">北交人生 · 学期回顾</div>
+    <button type="button" class="dialog-save utility-button" id="dialogSave" hidden>保存当前进度</button>
+    <h2 id="dialogTitle" tabindex="-1"></h2>
+    <div id="dialogBody"></div>
+    <p id="dialogNotice" role="status" aria-live="polite"></p>
+    <div class="dialog-buttons" id="dialogButtons"></div>
+  </dialog>
   <dialog class="term-dialog feedback-dialog" id="feedbackDialog" aria-labelledby="feedbackTitle">
     <p class="dialog-kicker">北交人生 · 一点反馈</p>
     <h2 id="feedbackTitle" tabindex="-1">如果你愿意，想听听你的感受</h2>
@@ -509,16 +511,15 @@
   <script defer src="game.js?v=20261203-npc-outfits"></script>
   <script defer src="save.js?v=20261130-doc-baseline"></script>
   <script defer src="audio.js?v=20261130-doc-baseline"></script>
-  <script defer src="sms.js?v=20261130-doc-baseline"></script>
   <script defer src="animals.js?v=20261202-cat-media"></script>
   <script defer src="season.js?v=20261130-doc-baseline"></script>
   <script defer src="vendor/planck.min.js?v=20261130-doc-baseline"></script>
   <script defer src="basketball.js?v=20261130-doc-baseline"></script>
   <script defer src="developer-tools.js?v=20261130-doc-baseline"></script>
   <script defer src="developer-panel.js?v=20261130-doc-baseline"></script>
-  <script defer src="npc-account.js?v=20261201-npc-connection"></script>
+  <script defer src="npc-account.js?v=20261223-auth"></script>
   <script defer src="playthrough.js?v=20261130-doc-baseline"></script>
   <script defer src="analytics.js?v=20261202-analytics"></script>
-  <script defer src="app.js?v=20261204-chen-teacher-polish"></script>
+  <script defer src="app.js?v=20261223-auth"></script>
 </body>
 </html>
