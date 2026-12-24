@@ -14,10 +14,15 @@ const sessionPath = '/api/npc-account/session';
 const registerPath = '/api/npc-account/register';
 const loginPath = '/api/npc-account/login';
 const logoutPath = '/api/npc-account/logout';
+const recoveryCodePath = '/api/npc-account/recovery-code';
+const passwordResetPath = '/api/npc-account/reset-password';
 const maxBody = 32 * 1024;
 const cookieName = 'bjtu_npc_session';
 const empty = record({});
-const credentials = record({ username: value => typeof value === 'string', password: value => typeof value === 'string' });
+const string = value => typeof value === 'string';
+const credentials = record({ username: string, password: string });
+const recoveryRequest = record({ password: string });
+const resetRequest = record({ username: string, recoveryCode: string, password: string });
 const accountHeaders = { 'X-BJTU-NPC-Protocol': '2', 'X-BJTU-Auth-Protocol': '1' };
 async function readJson(req, limit = maxBody) {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new Error('类型');
@@ -67,7 +72,7 @@ function createService({ store, playthroughs, events, apiKey, origin, fetchFn = 
     const token = (req.headers.cookie || '').split(';').map(part => part.trim()).find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1) || '';
     const url = req.url;
     if (servePage && !url.startsWith('/api/')) return servePage(req, res);
-    if (![chatPath, sessionPath, registerPath, loginPath, logoutPath, playthroughPath, eventsPath].includes(url)) return send(404, { error: '未知接口' });
+    if (![chatPath, sessionPath, registerPath, loginPath, logoutPath, recoveryCodePath, passwordResetPath, playthroughPath, eventsPath].includes(url)) return send(404, { error: '未知接口' });
     const readSession = url === sessionPath && req.method === 'GET';
     if (!readSession && req.method !== 'POST') return send(405, { error: '请求方式不正确' });
     if (!originUrl && !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host || '')) return send(403, { error: '请配置游戏站点地址' });
@@ -112,7 +117,18 @@ function createService({ store, playthroughs, events, apiKey, origin, fetchFn = 
       const authenticate = url === registerPath ? store.register : store.login;
       const result = await authenticate(body.username, body.password, client, token);
       if (result.error) return reject(result);
-      return send(200, { id: result.id, username: result.username }, { ...accountHeaders, 'Set-Cookie': cookie(result.token) });
+      const { id, username, recoveryCode } = result;
+      return send(200, { id, username, recoveryCode }, { ...accountHeaders, 'Set-Cookie': cookie(result.token) });
+    }
+    if (url === recoveryCodePath) {
+      if (!recoveryRequest(body)) return send(400, { error: '请输入当前密码' });
+      const result = await store.replaceRecoveryCode(token, body.password, client);
+      return result.error ? reject(result) : send(200, result, accountHeaders);
+    }
+    if (url === passwordResetPath) {
+      if (!resetRequest(body)) return send(400, { error: '请输入账号、恢复码和新密码' });
+      const result = await store.resetPassword(body.username, body.recoveryCode, body.password, client);
+      return result.error ? reject(result) : send(200, result, accountHeaders);
     }
     if (url === logoutPath) {
       if (!empty(body)) return send(400, { error: '无效的退出请求' });

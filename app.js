@@ -3357,11 +3357,14 @@ function showAccountMenu(target = 'admission') {
   const account = currentAccount();
   if (!account) { showLogin(); return; }
   showDialog('login', '账号管理', '<p class="dialog-note">已登录：<b>' + h(account.username) + '</b> · 具备在线 NPC 对话权限</p><p id="loginError" class="action-reason" role="alert"></p>',
-    [{ id: 'accountBack', text: '返回' }, { id: 'switchAccount', text: '切换账号', secondary: true }, { id: 'logoutAccount', text: '退出登录', secondary: true }]);
+    [{ id: 'showRecoveryCodeForm', text: '生成恢复码' }, { id: 'accountBack', text: '返回', secondary: true }, { id: 'switchAccount', text: '切换账号', secondary: true }, { id: 'logoutAccount', text: '退出登录', secondary: true }]);
 }
-function showLogin(register = false) {
+function showLogin(register = false, username = '') {
   registering = register;
-  showDialog('login', register ? '注册账号' : '账号登录', '<p>登录账号后可使用在线 NPC 对话，游客可继续游玩并使用本地台词。</p><form id="loginForm"><label for="usernameInput">账号</label><input id="usernameInput" name="username" minlength="3" maxlength="32" placeholder="字母、数字、. _ -" autocomplete="username" required><label for="passwordInput">密码</label><input id="passwordInput" name="password" type="password" minlength="12" maxlength="128" placeholder="至少 12 个字符" autocomplete="' + (register ? 'new-password' : 'current-password') + '" required><p id="loginError" class="action-reason" role="alert"></p><button id="loginSubmitButton" type="submit">' + (register ? '注册并登录' : '登录') + '</button></form>', [{ id: register ? 'showLogin' : 'showRegister', text: register ? '已有账号，去登录' : '没有账号，去注册', secondary: true }, { id: 'loginSkip', text: accountReturn === 'admission' ? '游客入学' : '继续游客模式', secondary: true }]);
+  const buttons = [{ id: register ? 'showLogin' : 'showRegister', text: register ? '已有账号，去登录' : '没有账号，去注册', secondary: true }];
+  if (!register) buttons.push({ id: 'forgotPassword', text: '忘记密码', secondary: true });
+  buttons.push({ id: 'loginSkip', text: accountReturn === 'admission' ? '游客入学' : '继续游客模式', secondary: true });
+  showDialog('login', register ? '注册账号' : '账号登录', '<p>登录账号后可使用在线 NPC 对话，游客可继续游玩并使用本地台词。</p><form id="loginForm"><label for="usernameInput">账号</label><input id="usernameInput" name="username" value="' + h(username) + '" minlength="3" maxlength="32" placeholder="字母、数字、. _ -" autocomplete="username" required><label for="passwordInput">密码</label><input id="passwordInput" name="password" type="password" minlength="12" maxlength="128" placeholder="至少 12 个字符" autocomplete="' + (register ? 'new-password' : 'current-password') + '" required><p id="loginError" class="action-reason" role="alert"></p><button id="loginSubmitButton" type="submit">' + (register ? '注册并登录' : '登录') + '</button></form>', buttons);
 }
 async function doLogin() {
   if (accountBusy || !npcAccount?.login) return;
@@ -3380,7 +3383,71 @@ async function doLogin() {
     setLoginSkipped(false);
     audio?.play('success');
     showToast(register ? '注册成功，已登录' : '登录成功');
-    finishAccountFlow();
+    if (register && result.recoveryCode) showSavedRecoveryCode(result.account.username, result.recoveryCode, 'finishRecoveryRegistration');
+    else finishAccountFlow();
+  } finally { accountBusy = false; button.disabled = false; }
+}
+function showSavedRecoveryCode(username, code, nextAction) {
+  showDialog('login', '保存恢复码', '<p>这是账号 <b>' + h(username) + '</b> 的一次性恢复码。离开此页后，请用你保存的副本找回密码。</p>'
+    + '<div class="recovery-form"><label for="savedRecoveryCode">恢复码</label><input id="savedRecoveryCode" value="' + h(code) + '" data-username="' + h(username) + '" readonly spellcheck="false"></div><p id="recoveryStatus" role="status"></p>',
+  [{ id: 'copyRecoveryCode', text: '复制恢复码' }, { id: 'downloadRecoveryCode', text: '下载文本', secondary: true }, { id: nextAction, text: '继续', secondary: true }]);
+}
+async function copyRecoveryCode() {
+  const input = $('#savedRecoveryCode'), status = $('#recoveryStatus');
+  const code = input.value;
+  try {
+    await navigator.clipboard.writeText(code);
+    status.textContent = '恢复码已复制。';
+  } catch {
+    input.select();
+    status.textContent = '已选中恢复码，可以手动复制。';
+  }
+}
+function downloadRecoveryCode() {
+  const input = $('#savedRecoveryCode');
+  downloadFile('北交人生-恢复码.txt', '账号：' + input.dataset.username + '\n恢复码：' + input.value + '\n', 'text/plain;charset=utf-8');
+  $('#recoveryStatus').textContent = '已发起文本下载。';
+}
+function showRecoveryCodeForm() {
+  showDialog('login', '生成恢复码', '<p>请输入当前密码。生成后，先前的恢复码会失效。</p>'
+    + '<form id="recoveryCodeForm" class="recovery-form"><label for="recoveryPassword">当前密码</label><input id="recoveryPassword" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required><p id="recoveryError" class="action-reason" role="alert"></p><button type="submit">生成恢复码</button></form>',
+  [{ id: 'recoveryAccountBack', text: '返回账号管理', secondary: true }]);
+}
+function showPasswordReset() {
+  const username = $('#usernameInput')?.value.trim() || '';
+  showDialog('login', '忘记密码', '<p>输入你保存的恢复码来设置新密码。</p>'
+    + '<form id="passwordResetForm" class="recovery-form">'
+    + '<label for="resetUsername">账号</label><input id="resetUsername" name="username" value="' + h(username) + '" minlength="3" maxlength="32" autocomplete="username" required>'
+    + '<label for="resetRecoveryCode">恢复码</label><input id="resetRecoveryCode" name="recoveryCode" autocomplete="off" spellcheck="false" maxlength="80" required>'
+    + '<label for="resetPassword">新密码</label><input id="resetPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="至少 12 个字符" required>'
+    + '<label for="confirmResetPassword">确认新密码</label><input id="confirmResetPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>'
+    + '<p id="recoveryError" class="action-reason" role="alert"></p><button type="submit">重置密码</button></form>',
+  [{ id: 'showLogin', text: '返回登录', secondary: true }]);
+}
+async function submitRecoveryForm(form) {
+  if (accountBusy) return;
+  const resetting = form.id === 'passwordResetForm';
+  const error = $('#recoveryError');
+  const password = $(resetting ? '#resetPassword' : '#recoveryPassword').value;
+  const username = resetting ? $('#resetUsername').value.trim() : '';
+  if (resetting && password !== $('#confirmResetPassword').value) {
+    error.textContent = '两次输入的密码不一致';
+    return;
+  }
+  const button = form.querySelector('button[type="submit"]');
+  accountBusy = true;
+  button.disabled = true;
+  error.textContent = '';
+  try {
+    const result = resetting ? await npcAccount.resetPassword(username, $('#resetRecoveryCode').value.trim(), password)
+      : await npcAccount.replaceRecoveryCode(password);
+    if (!result.ok) { error.textContent = result.error; return; }
+    if (resetting) {
+      showLogin(false, username);
+      $('#dialogNotice').textContent = '密码已重置。请用新密码登录，再到账号管理生成新的恢复码。';
+    } else {
+      showSavedRecoveryCode(result.username, result.recoveryCode, 'recoveryAccountBack');
+    }
   } finally { accountBusy = false; button.disabled = false; }
 }
 async function logoutAccount(switching = false) {
@@ -4186,14 +4253,17 @@ function loadGame(slotId, source = 'primary') {
 function askRestart() {
   showDialog('restart', '重新开始？', '<p>确认后回到入学页，没保存的进度会被清空。已有存档在新局保存前仍可读取。</p>', [{ id: 'resume', text: '保留本局', secondary: true }, { id: 'confirmRestart', text: '确认重新开始' }]);
 }
-function exportLog() {
-  const report = { appVersion: game.RULES.appVersion, rulesVersion: game.RULES.version, nickname: state.nickname, seed: state.rng.seed, legacyEconomy: !state.economy || state.economy.startTerm > 1, economyStartTerm: state.economy?.startTerm ?? 9, commands: state.history.map((entry) => ({ ...entry.command, commandId: entry.commandId })), operations: state.history, failures, finalState: state };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+function downloadFile(filename, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'bjtu-life-replay.json';
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function exportLog() {
+  const report = { appVersion: game.RULES.appVersion, rulesVersion: game.RULES.version, nickname: state.nickname, seed: state.rng.seed, legacyEconomy: !state.economy || state.economy.startTerm > 1, economyStartTerm: state.economy?.startTerm ?? 9, commands: state.history.map((entry) => ({ ...entry.command, commandId: entry.commandId })), operations: state.history, failures, finalState: state };
+  downloadFile('bjtu-life-replay.json', JSON.stringify(report, null, 2), 'application/json');
 }
 $('#dialogBody').addEventListener('submit', (event) => {
   if (event.target.id === 'playFeedbackForm') {
@@ -4210,6 +4280,7 @@ $('#dialogBody').addEventListener('submit', (event) => {
   }
   if (event.target.id === 'admissionForm') { event.preventDefault(); startGame(); }
   else if (event.target.id === 'loginForm') { event.preventDefault(); doLogin(); }
+  else if (['recoveryCodeForm', 'passwordResetForm'].includes(event.target.id)) { event.preventDefault(); submitRecoveryForm(event.target); }
   else if (event.target.id === 'zhouChatForm') { event.preventDefault(); sendZhouChat(); }
   else if (event.target.id === 'courseForm') { event.preventDefault(); submitCourseSelection(event.target); }
   else if (event.target.id === 'examForm') { event.preventDefault(); submitExamForm(event.target); }
@@ -4552,6 +4623,12 @@ $('#dialogButtons').addEventListener('click', (event) => {
   else if (id === 'accountBack' && !accountBusy) finishAccountFlow();
   else if (id === 'showLogin' && !accountBusy) showLogin();
   else if (id === 'showRegister' && !accountBusy) showLogin(true);
+  else if (id === 'forgotPassword' && !accountBusy) showPasswordReset();
+  else if (id === 'showRecoveryCodeForm' && !accountBusy) showRecoveryCodeForm();
+  else if (id === 'copyRecoveryCode') copyRecoveryCode();
+  else if (id === 'downloadRecoveryCode') downloadRecoveryCode();
+  else if (id === 'finishRecoveryRegistration') { $('#savedRecoveryCode').value = ''; finishAccountFlow(); }
+  else if (id === 'recoveryAccountBack' && !accountBusy) showAccountMenu(accountReturn);
   else if (id === 'switchAccount') logoutAccount(true);
   else if (id === 'logoutAccount') logoutAccount();
   else if (id === 'loginSkip') {
@@ -4989,7 +5066,7 @@ if (typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototy
   renderAccountButtons();
   if (!loginSkipped) npcAccount?.restore?.().then(() => {
     renderAccountButtons();
-    if (currentAccount() && dialogMode === 'login' && accountReturn === 'admission' && !accountBusy) showAdmission();
+    if (currentAccount() && dialogMode === 'login' && accountReturn === 'admission' && !accountBusy && $('#loginForm') && !registering) showAdmission();
   });
 }
 

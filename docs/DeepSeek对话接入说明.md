@@ -56,9 +56,15 @@ sudo bash ./install-npc-service.sh https://game.example.com
 | `/api/npc-account/login` | POST | `{username, password}`，验证账号并签发新 Session |
 | `/api/npc-account/session` | GET 或 POST | GET 无请求体，POST 仅 `{}`，查询已有会话 |
 | `/api/npc-account/logout` | POST | `{}`，删除当前服务端会话并清除 Cookie |
+| `/api/npc-account/recovery-code` | POST | `{password}`，使用当前会话和密码生成或更换恢复码 |
+| `/api/npc-account/reset-password` | POST | `{username, recoveryCode, password}`，消耗恢复码并更新密码 |
 | `/api/npc-chat` | POST | 持有效注册账号会话才能调用 |
 
 注册与登录均返回账号编号和账号名，会话随机令牌仅通过 Cookie 返回。玩家账号密码及会话凭证不进入存档或匿名行为统计。开放注册允许持合法注册账号的客户独立构造请求，仍需通过调用额度与封禁检查。注册和登录节流用于降低批量申请及猜测凭证的风险。
+
+注册成功后，页面展示一次恢复码，玩家可以复制或下载为文本。已有账号可登录并在「账号管理」中输入当前密码生成恢复码。每个账号同时只有一个有效恢复码，重新生成会使旧码失效。服务器在 `recovery_codes` 表中保存恢复码的哈希，升级时自动创建该表。
+
+忘记密码时，玩家可凭账号和恢复码设置新密码。重置成功后，服务器消耗该码并撤销该账号所有会话，玩家用新密码登录后可再次生成恢复码。重置请求按来源 IP 和账号分别限流，每 10 分钟上限为 30 次和 10 次。仍能登录的老玩家可随时在账号管理生成恢复码。
 
 ## 配额与账号管理
 

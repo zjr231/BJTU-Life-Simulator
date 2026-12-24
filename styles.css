@@ -436,10 +436,11 @@ button:focus-visible { outline: 3px solid #e6bd45; outline-offset: 4px; }
 #admissionForm label { font-size: 13px; font-weight: 700; }
 #admissionForm input { width: 100%; min-width: 0; padding: 12px; border: 1px solid #aabb9e; border-radius: 4px; font: inherit; font-size: 16px; color: var(--ink); background: #fffdf6; }
 #admissionForm button, .ending-card button { border: 0; border-radius: 4px; padding: 12px 16px; background: var(--deep); color: var(--paper); font: inherit; font-size: 13px; cursor: pointer; }
-#loginForm { display: grid; gap: 10px; margin: 20px 0; }
-#loginForm label { font-size: 13px; font-weight: 700; }
-#loginForm input { width: 100%; min-width: 0; padding: 12px; border: 1px solid #aabb9e; border-radius: 4px; font: inherit; font-size: 16px; color: var(--ink); background: #fffdf6; }
-#loginForm button[type="submit"] { border: 0; border-radius: 4px; padding: 12px 16px; background: var(--deep); color: var(--paper); font: inherit; font-size: 13px; cursor: pointer; }
+:is(#loginForm, .recovery-form) { display: grid; gap: 10px; margin: 20px 0; }
+:is(#loginForm, .recovery-form) label { font-size: 13px; font-weight: 700; }
+:is(#loginForm, .recovery-form) input { width: 100%; min-width: 0; padding: 12px; border: 1px solid #aabb9e; border-radius: 4px; font: inherit; font-size: 16px; color: var(--ink); background: #fffdf6; }
+:is(#loginForm, .recovery-form) button[type="submit"] { border: 0; border-radius: 4px; min-height: 44px; padding: 12px 16px; background: var(--deep); color: var(--paper); font: inherit; font-size: 13px; cursor: pointer; }
+#savedRecoveryCode { font-family: ui-monospace, monospace; }
 .login-row { display: flex; gap: 8px; align-items: stretch; }
 .login-row input { flex: 1; }
 #smsSendButton { flex: 0 0 auto; white-space: nowrap; font-size: 12px; padding: 8px 12px; }
@@ -2984,10 +2985,10 @@ body.hide-hotspot-rings .map-hotspot::before { display: none; }
   .start-data-notice { margin: 7px auto 0; font-size: 12px; line-height: 1.4; }
   .start-version { margin: 3px 0 0; color: rgba(247, 242, 232, .66); }
 
-  .onboarding-dialog :is(#admissionForm, #loginForm) { gap: 3px 6px; margin: 6px 0 0; }
-  .onboarding-dialog :is(#admissionForm, #loginForm) label { font-size: 12px; }
-  .onboarding-dialog :is(#admissionForm, #loginForm) input { min-height: var(--flow-touch); padding: 4px 7px; }
-  .onboarding-dialog :is(#admissionForm, #loginForm) button { min-height: var(--flow-touch); padding: 4px 8px; font-size: 12px; }
+  .onboarding-dialog :is(#admissionForm, #loginForm, .recovery-form) { gap: 3px 6px; margin: 6px 0 0; }
+  .onboarding-dialog :is(#admissionForm, #loginForm, .recovery-form) label { font-size: 12px; }
+  .onboarding-dialog :is(#admissionForm, #loginForm, .recovery-form) input { min-height: var(--flow-touch); padding: 4px 7px; }
+  .onboarding-dialog :is(#admissionForm, #loginForm, .recovery-form) button { min-height: var(--flow-touch); padding: 4px 8px; font-size: 12px; }
   .onboarding-dialog .login-row { gap: 5px; }
   .onboarding-dialog #smsSendButton { white-space: nowrap; }
   .onboarding-dialog :is(#admissionError, #loginError, #budgetError, #courseError):empty { display: none; }

@@ -82,7 +82,7 @@ test('匿名会话发放关闭，注册与登录签发账号会话，退出及�
   assert.equal((await post('npc-account/register', { username: 'tester', password }, '', 'https://another.example')).status, 403);
   assert.equal((await post('npc-account/register', { username: 'tester', password: 'short' })).status, 400);
   const account = await startAccount();
-  assert.deepEqual(Object.keys(account).sort(), ['cookie', 'id', 'username']);
+  assert.deepEqual(Object.keys(account).sort(), ['cookie', 'id', 'recoveryCode', 'username']);
   assert.equal((await post('npc-account/register', { username: 'TESTER', password })).status, 409);
   assert.equal((await post('npc-account/login', { username: 'tester', password: 'wrong-password-12' })).status, 401);
   assert.equal((await post('npc-chat', chat, account.cookie, 'https://another.example')).status, 403);
@@ -164,6 +164,56 @@ test('同一账号的密码尝试额度跨来源生效', async t => {
   assert.equal((await store.login('tester', password, 'other')).status, 429);
   now += 60000 * 10;
   assert.equal((await store.login('tester', password, 'other')).id, account.id);
+});
+
+test('恢复码仅在生成时返回，重置一次后撤销该账号的所有会话', async t => {
+  const { startAccount, post, chat, calls } = await fixture(t);
+  const original = await startAccount();
+  assert.match(original.recoveryCode, /^(?:[A-Z0-9]{4}-){5}[A-Z0-9]{4}$/);
+  assert.equal((await post('npc-account/recovery-code', { password })).status, 401);
+  const login = await post('npc-account/login', { username: original.username, password });
+  assert.deepEqual(await login.json(), { id: original.id, username: original.username });
+  const anotherCookie = login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await post('npc-account/recovery-code', { password: 'a-wrong-password' }, original.cookie)).status, 401);
+  const replacement = await post('npc-account/recovery-code', { password }, original.cookie);
+  assert.equal(replacement.status, 200);
+  assert.match(replacement.headers.get('cache-control'), /no-store/);
+  const { recoveryCode } = await replacement.json();
+  assert.notEqual(recoveryCode, original.recoveryCode);
+  const reset = { username: original.username, recoveryCode: original.recoveryCode, password: 'new-test-password-12' };
+  assert.equal((await post('npc-account/reset-password', reset)).status, 401);
+  reset.recoveryCode = recoveryCode.toLowerCase().replaceAll('-', ' ');
+  const attempts = await Promise.all([post('npc-account/reset-password', reset), post('npc-account/reset-password', reset)]);
+  assert.deepEqual(attempts.map(res => res.status).sort(), [200, 401]);
+  assert.ok(attempts.every(res => !res.headers.has('set-cookie')));
+  assert.equal((await post('npc-chat', chat, original.cookie)).status, 401);
+  assert.equal((await post('npc-chat', chat, anotherCookie)).status, 401);
+  assert.equal((await post('npc-account/login', { username: original.username, password })).status, 401);
+  const relogin = await post('npc-account/login', { username: original.username, password: reset.password });
+  assert.equal(relogin.status, 200);
+  assert.equal((await relogin.json()).id, original.id);
+  assert.equal(calls.length, 0);
+});
+
+test('无恢复码表的旧账号升级后可生成恢复码，数据库仅保存哈希', async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'bjtu-recovery-'));
+  const file = path.join(dir, 'accounts.sqlite');
+  const original = openAccounts(file);
+  const account = await original.register('existing', password, 'test');
+  original.close();
+  const legacy = new DatabaseSync(file);
+  legacy.exec('DROP TABLE recovery_codes');
+  legacy.close();
+  const upgraded = openAccounts(file);
+  t.after(() => { upgraded.close(); rmSync(dir, { recursive: true, force: true }); });
+  assert.equal(upgraded.identify(account.token).id, account.id);
+  const replacement = await upgraded.replaceRecoveryCode(account.token, password, 'test');
+  assert.match(replacement.recoveryCode, /^(?:[A-Z0-9]{4}-){5}[A-Z0-9]{4}$/);
+  const db = new DatabaseSync(file);
+  try {
+    const savedHash = db.prepare('SELECT code_hash FROM recovery_codes WHERE account=?').get(account.id).code_hash;
+    assert.equal(savedHash, createHash('sha256').update(replacement.recoveryCode.replaceAll('-', '')).digest('hex'));
+  } finally { db.close(); }
 });
 
 test('聊天、主动邀请、摘要、反思均由服务端组装，且共用滚动分钟额度', async t => {

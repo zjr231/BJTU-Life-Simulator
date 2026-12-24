@@ -51,10 +51,26 @@ const CampusNpcAccount = (() => {
       if (!response.ok) return { ok: false, error: data?.error || '账号服务暂时不可用' };
       if (!accept(response, data)) return { ok: false, error: '站点的账号服务尚未更新' };
       clear();
-      account = data;
-      return { ok: true, account };
+      account = { id: data.id, username: data.username };
+      return { ok: true, account, recoveryCode: data.recoveryCode };
     } catch {
       return { ok: false, error: '无法连接账号服务，可继续使用游客模式' };
+    }
+  }
+  async function recovery(route, body) {
+    const started = ++revision;
+    try {
+      const { response, data } = await send(route, body);
+      if (started !== revision) return { ok: false, error: '账号操作已取消' };
+      if (!response.ok) return { ok: false, error: data?.error || '密码恢复服务暂时不可用' };
+      if (response.headers.get('X-BJTU-Auth-Protocol') !== '1') return { ok: false, error: '站点的账号服务尚未更新' };
+      if (route === 'reset-password' && data?.ok === true) { clear(); return { ok: true }; }
+      if (route === 'recovery-code' && typeof data?.recoveryCode === 'string' && typeof data.username === 'string') {
+        return { ok: true, username: data.username, recoveryCode: data.recoveryCode };
+      }
+      return { ok: false, error: '密码恢复服务暂时不可用' };
+    } catch {
+      return { ok: false, error: '无法连接账号服务，请稍后再试' };
     }
   }
   async function logout() {
@@ -80,6 +96,8 @@ const CampusNpcAccount = (() => {
   return {
     restore, account: () => account, login: (username, password) => authenticate('login', username, password),
     register: (username, password) => authenticate('register', username, password), logout, request,
+    replaceRecoveryCode: password => recovery('recovery-code', { password }),
+    resetPassword: (username, recoveryCode, password) => recovery('reset-password', { username, recoveryCode, password }),
     enterGuest: () => { revision++; clear(); },
     available: () => !!account && Date.now() >= pausedUntil,
     unavailableReason: () => !account ? '游客模式仅使用本地对话，请登录后使用在线 NPC' : Date.now() < pausedUntil ? reason : ''
